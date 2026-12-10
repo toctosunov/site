@@ -1,0 +1,299 @@
+// Логика сайта: рендер меню, контент по разделам, поиск, мобильное меню.
+(function () {
+  "use strict";
+
+  const sidebarEl = document.getElementById("sidebar");
+  const contentEl = document.getElementById("content");
+  const searchInput = document.getElementById("search-input");
+  const menuToggle = document.getElementById("menu-toggle");
+  const backdrop = document.getElementById("backdrop");
+
+  // --- Индексация дерева: id -> {node, path:[ancestors], parent} ---
+  const index = new Map();
+
+  function walk(nodes, path) {
+    nodes.forEach((node) => {
+      const fullPath = path.concat([node]);
+      index.set(node.id, { node, path: fullPath });
+      if (node.children) walk(node.children, fullPath);
+    });
+  }
+  walk(SITE, []);
+
+  function isLeaf(node) {
+    return !node.children || node.children.length === 0;
+  }
+
+  function countLeaves(node) {
+    if (isLeaf(node)) return node.content ? 1 : 0;
+    return node.children.reduce((sum, c) => sum + countLeaves(c), 0);
+  }
+  function countTotal(node) {
+    if (isLeaf(node)) return 1;
+    return node.children.reduce((sum, c) => sum + countTotal(c), 0);
+  }
+
+  // --- Sidebar rendering ---
+  function renderSidebar(filterText) {
+    sidebarEl.innerHTML = "";
+    const query = (filterText || "").trim().toLowerCase();
+
+    SITE.forEach((section) => {
+      const matches = !query || nodeMatchesQuery(section, query);
+      if (!matches) return;
+      const groupEl = document.createElement("div");
+      groupEl.className = "nav-group";
+      groupEl.appendChild(renderNavNode(section, query, 0));
+      sidebarEl.appendChild(groupEl);
+    });
+
+    if (sidebarEl.children.length === 0) {
+      const empty = document.createElement("div");
+      empty.style.cssText = "padding:16px;color:var(--color-text-muted);font-size:13px;";
+      empty.textContent = "Ничего не найдено.";
+      sidebarEl.appendChild(empty);
+    }
+  }
+
+  function nodeMatchesQuery(node, query) {
+    if (node.title.toLowerCase().includes(query)) return true;
+    if (node.children) return node.children.some((c) => nodeMatchesQuery(c, query));
+    return false;
+  }
+
+  function renderNavNode(node, query, depth) {
+    const wrapper = document.createElement("div");
+
+    const btn = document.createElement("button");
+    btn.className = "nav-item" + (depth === 0 ? "" : " nav-leaf");
+    btn.dataset.id = node.id;
+
+    const hasChildren = node.children && node.children.length > 0;
+    const forceOpen = !!query;
+
+    if (hasChildren) {
+      const caret = document.createElement("span");
+      caret.className = "caret";
+      caret.textContent = "▸";
+      btn.appendChild(caret);
+    } else {
+      const dot = document.createElement("span");
+      dot.className = "caret";
+      dot.textContent = "";
+      btn.appendChild(dot);
+    }
+
+    const label = document.createElement("span");
+    label.textContent = node.title;
+    btn.appendChild(label);
+
+    btn.addEventListener("click", () => {
+      if (hasChildren) {
+        const childrenEl = wrapper.querySelector(":scope > .nav-children");
+        const nowOpen = !childrenEl.classList.contains("open");
+        childrenEl.classList.toggle("open", nowOpen);
+        btn.classList.toggle("expanded", nowOpen);
+      }
+      navigateTo(node.id);
+      closeMobileSidebar();
+    });
+
+    wrapper.appendChild(btn);
+
+    if (hasChildren) {
+      const childrenEl = document.createElement("div");
+      childrenEl.className = "nav-children" + (forceOpen ? " open" : "");
+      if (forceOpen) btn.classList.add("expanded");
+      node.children.forEach((child) => {
+        if (query && !nodeMatchesQuery(child, query)) return;
+        childrenEl.appendChild(renderNavNode(child, query, depth + 1));
+      });
+      wrapper.appendChild(childrenEl);
+    }
+
+    return wrapper;
+  }
+
+  function setActiveNav(id) {
+    document.querySelectorAll(".nav-item").forEach((el) => {
+      el.classList.toggle("active", el.dataset.id === id);
+    });
+    // раскрыть родительские ветки активного пункта
+    const entry = index.get(id);
+    if (!entry) return;
+    entry.path.forEach((ancestor) => {
+      const btn = sidebarEl.querySelector('.nav-item[data-id="' + ancestor.id + '"]');
+      if (btn) {
+        const wrapper = btn.parentElement;
+        const childrenEl = wrapper.querySelector(":scope > .nav-children");
+        if (childrenEl) {
+          childrenEl.classList.add("open");
+          btn.classList.add("expanded");
+        }
+      }
+    });
+  }
+
+  // --- Content rendering ---
+  function renderBreadcrumb(path) {
+    const crumbs = [
+      '<a href="#home" data-link>Главная</a>'
+    ];
+    path.forEach((n) => {
+      crumbs.push('<a href="#' + n.id + '" data-link>' + escapeHtml(n.title) + "</a>");
+    });
+    return '<div class="breadcrumb">' + crumbs.join(" &rsaquo; ") + "</div>";
+  }
+
+  function escapeHtml(str) {
+    const div = document.createElement("div");
+    div.textContent = str;
+    return div.innerHTML;
+  }
+
+  function renderHome() {
+    const totalLeaves = SITE.reduce((sum, s) => sum + countTotal(s), 0);
+    const doneLeaves = SITE.reduce((sum, s) => sum + countLeaves(s), 0);
+
+    let html = '<div class="hero">' +
+      "<h2>" + escapeHtml(SITE_TITLE) + "</h2>" +
+      "<p>Учебный материал по цитологии, общей гистологии и эмбриологии для студентов медицинских специальностей. Выберите раздел в меню слева или воспользуйтесь поиском.</p>" +
+      '<div class="stats-row">' +
+      '<div class="stat"><b>' + SITE.length + "</b>Больших раздела</div>" +
+      '<div class="stat"><b>' + totalLeaves + "</b>Тем всего</div>" +
+      '<div class="stat"><b>' + doneLeaves + "</b>Тем заполнено</div>" +
+      "</div></div>";
+
+    SITE.forEach((section) => {
+      html += '<div class="card">' +
+        "<h3 style=\"margin-top:0\">" + escapeHtml(section.title) + "</h3>" +
+        '<div class="topic-grid">' +
+        (section.children || []).map(tileFor).join("") +
+        "</div></div>";
+    });
+
+    contentEl.innerHTML = html;
+    bindTileLinks();
+  }
+
+  function tileFor(node) {
+    const total = countTotal(node);
+    const done = countLeaves(node);
+    const badge = done >= total
+      ? '<span class="badge">материал готов</span>'
+      : done > 0
+        ? '<span class="badge todo">частично: ' + done + "/" + total + "</span>"
+        : '<span class="badge todo">в разработке</span>';
+    return '<a class="topic-tile" href="#' + node.id + '" data-link>' +
+      '<div class="tile-title">' + escapeHtml(node.title) + "</div>" +
+      '<div class="tile-meta">' + badge + "</div>" +
+      "</a>";
+  }
+
+  function bindTileLinks() {
+    // ссылки с data-link перехватываются глобальным обработчиком hashchange, ничего доп. не требуется
+  }
+
+  function renderBranch(entry) {
+    const node = entry.node;
+    let html = renderBreadcrumb(entry.path.slice(0, -1));
+    html += '<div class="article"><h2>' + escapeHtml(node.title) + "</h2>";
+    html += '<div class="topic-grid">' +
+      node.children.map(tileFor).join("") +
+      "</div></div>";
+    contentEl.innerHTML = html;
+  }
+
+  function renderLeaf(entry) {
+    const node = entry.node;
+    let html = renderBreadcrumb(entry.path.slice(0, -1));
+    html += '<div class="article"><h2>' + escapeHtml(node.title) + "</h2>";
+    if (node.content) {
+      html += '<div class="card">' + node.content + "</div>";
+    } else {
+      html += '<div class="placeholder-card">' +
+        '<div class="icon">&#128214;</div>' +
+        "<div><b>Материал по этой теме пока готовится.</b><br>" +
+        "Загляните позже — раздел уже есть в структуре сайта и будет дополнен текстом, схемами и изображениями препаратов.</div>" +
+        "</div>";
+    }
+    contentEl.innerHTML = html;
+  }
+
+  function render404() {
+    contentEl.innerHTML = '<div class="placeholder-card"><div class="icon">&#10060;</div>' +
+      "<div><b>Страница не найдена.</b><br>Перейдите на <a href=\"#home\" data-link>главную</a>.</div></div>";
+  }
+
+  function navigateTo(id) {
+    if (location.hash.slice(1) !== id) {
+      location.hash = id;
+    } else {
+      route();
+    }
+  }
+
+  function route() {
+    const id = location.hash.replace(/^#/, "") || "home";
+    if (id === "home") {
+      renderHome();
+      setActiveNav(null);
+      window.scrollTo({ top: 0 });
+      return;
+    }
+    const entry = index.get(id);
+    if (!entry) {
+      render404();
+      return;
+    }
+    if (isLeaf(entry.node)) {
+      renderLeaf(entry);
+    } else {
+      renderBranch(entry);
+    }
+    setActiveNav(id);
+    window.scrollTo({ top: 0 });
+  }
+
+  // --- Mobile sidebar ---
+  function openMobileSidebar() {
+    sidebarEl.classList.add("open");
+    backdrop.classList.add("show");
+  }
+  function closeMobileSidebar() {
+    sidebarEl.classList.remove("open");
+    backdrop.classList.remove("show");
+  }
+  menuToggle.addEventListener("click", () => {
+    if (sidebarEl.classList.contains("open")) closeMobileSidebar();
+    else openMobileSidebar();
+  });
+  backdrop.addEventListener("click", closeMobileSidebar);
+
+  // --- Search ---
+  let searchTimer = null;
+  searchInput.addEventListener("input", () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => {
+      renderSidebar(searchInput.value);
+      const currentId = location.hash.replace(/^#/, "") || "home";
+      setActiveNav(currentId);
+    }, 120);
+  });
+
+  // --- Global link handling (delegated) ---
+  document.addEventListener("click", (e) => {
+    const link = e.target.closest("[data-link]");
+    if (!link) return;
+    e.preventDefault();
+    const href = link.getAttribute("href") || "";
+    const id = href.replace(/^#/, "");
+    navigateTo(id || "home");
+  });
+
+  window.addEventListener("hashchange", route);
+
+  // --- Init ---
+  renderSidebar("");
+  route();
+})();

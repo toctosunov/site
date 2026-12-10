@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Гистология, цитология и эмбриология — учебный сайт</title>
+  <meta name="description" content="Учебный материал по цитологии, общей гистологии и эмбриологии для студентов медицинских специальностей." />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="site-header">
+    <button id="menu-toggle" class="menu-toggle" aria-label="Открыть меню">&#9776;</button>
+    <div class="logo">Г</div>
+    <div>
+      <h1><a href="#home" data-link style="color:inherit;text-decoration:none;">Гистология &middot; Цитология &middot; Эмбриология</a></h1>
+      <div class="subtitle">Учебный сайт для студентов</div>
+    </div>
+    <div class="search-box">
+      <input id="search-input" type="search" placeholder="Поиск по темам&hellip;" />
+    </div>
+  </header>
+
+  <div class="layout">
+    <div id="backdrop" class="backdrop"></div>
+    <nav id="sidebar" class="sidebar" aria-label="Оглавление"></nav>
+    <main id="content" class="content"></main>
+  </div>
+
+  <footer class="site-footer">
+    Учебный сайт. Материалы дополняются. &middot; <span id="year"></span>
+  </footer>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+  <script>document.getElementById("year").textContent = new Date().getFullYear();</script>
+</body>
+</html>
