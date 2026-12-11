@@ -1,4 +1,15 @@
-// Логика сайта: рендер меню, контент по разделам, поиск, мобильное меню.
+// Публичный сайт: читает структуру разделов и тексты тем из Firestore
+// в реальном времени (onSnapshot) — любое изменение в админке появляется
+// на сайте сразу, без пересборки и без пуша в GitHub.
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import { getFirestore, doc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import { firebaseConfig } from "./firebase-config.js";
+
+const app = initializeApp(firebaseConfig);
+const db = getFirestore(app);
+
+const SITE_TITLE_FALLBACK = "Гистология, цитология и эмбриология";
+
 (function () {
   "use strict";
 
@@ -8,17 +19,21 @@
   const menuToggle = document.getElementById("menu-toggle");
   const backdrop = document.getElementById("backdrop");
 
-  // --- Индексация дерева: id -> {node, path:[ancestors], parent} ---
-  const index = new Map();
+  let SITE = [];
+  let index = new Map();
+  let loaded = false;
 
-  function walk(nodes, path) {
-    nodes.forEach((node) => {
-      const fullPath = path.concat([node]);
-      index.set(node.id, { node, path: fullPath });
-      if (node.children) walk(node.children, fullPath);
-    });
+  function rebuildIndex() {
+    index = new Map();
+    function walk(nodes, path) {
+      nodes.forEach((node) => {
+        const fullPath = path.concat([node]);
+        index.set(node.id, { node, path: fullPath });
+        if (node.children) walk(node.children, fullPath);
+      });
+    }
+    walk(SITE, []);
   }
-  walk(SITE, []);
 
   function isLeaf(node) {
     return !node.children || node.children.length === 0;
@@ -50,7 +65,7 @@
     if (sidebarEl.children.length === 0) {
       const empty = document.createElement("div");
       empty.style.cssText = "padding:16px;color:var(--color-text-muted);font-size:13px;";
-      empty.textContent = "Ничего не найдено.";
+      empty.textContent = loaded ? "Ничего не найдено." : "Загрузка…";
       sidebarEl.appendChild(empty);
     }
   }
@@ -118,7 +133,6 @@
     document.querySelectorAll(".nav-item").forEach((el) => {
       el.classList.toggle("active", el.dataset.id === id);
     });
-    // раскрыть родительские ветки активного пункта
     const entry = index.get(id);
     if (!entry) return;
     entry.path.forEach((ancestor) => {
@@ -136,9 +150,7 @@
 
   // --- Content rendering ---
   function renderBreadcrumb(path) {
-    const crumbs = [
-      '<a href="#home" data-link>Главная</a>'
-    ];
+    const crumbs = ['<a href="#home" data-link>Главная</a>'];
     path.forEach((n) => {
       crumbs.push('<a href="#' + n.id + '" data-link>' + escapeHtml(n.title) + "</a>");
     });
@@ -152,11 +164,22 @@
   }
 
   function renderHome() {
+    if (!loaded) {
+      contentEl.innerHTML = '<div class="placeholder-card"><div class="icon">&#8987;</div><div>Загружаем сайт из базы данных…</div></div>';
+      return;
+    }
+
+    if (SITE.length === 0) {
+      contentEl.innerHTML = '<div class="placeholder-card"><div class="icon">&#128214;</div>' +
+        "<div><b>Материалы ещё не добавлены.</b><br>Структура сайта наполняется через админ-панель.</div></div>";
+      return;
+    }
+
     const totalLeaves = SITE.reduce((sum, s) => sum + countTotal(s), 0);
     const doneLeaves = SITE.reduce((sum, s) => sum + countLeaves(s), 0);
 
     let html = '<div class="hero">' +
-      "<h2>" + escapeHtml(SITE_TITLE) + "</h2>" +
+      "<h2>" + escapeHtml(SITE_TITLE_FALLBACK) + "</h2>" +
       "<p>Учебный материал по цитологии, общей гистологии и эмбриологии для студентов медицинских специальностей. Выберите раздел в меню слева или воспользуйтесь поиском.</p>" +
       '<div class="stats-row">' +
       '<div class="stat"><b>' + SITE.length + "</b>Больших раздела</div>" +
@@ -173,7 +196,6 @@
     });
 
     contentEl.innerHTML = html;
-    bindTileLinks();
   }
 
   function tileFor(node) {
@@ -190,17 +212,11 @@
       "</a>";
   }
 
-  function bindTileLinks() {
-    // ссылки с data-link перехватываются глобальным обработчиком hashchange, ничего доп. не требуется
-  }
-
   function renderBranch(entry) {
     const node = entry.node;
     let html = renderBreadcrumb(entry.path.slice(0, -1));
     html += '<div class="article"><h2>' + escapeHtml(node.title) + "</h2>";
-    html += '<div class="topic-grid">' +
-      node.children.map(tileFor).join("") +
-      "</div></div>";
+    html += '<div class="topic-grid">' + node.children.map(tileFor).join("") + "</div></div>";
     contentEl.innerHTML = html;
   }
 
@@ -214,7 +230,7 @@
       html += '<div class="placeholder-card">' +
         '<div class="icon">&#128214;</div>' +
         "<div><b>Материал по этой теме пока готовится.</b><br>" +
-        "Загляните позже — раздел уже есть в структуре сайта и будет дополнен текстом, схемами и изображениями препаратов.</div>" +
+        "Загляните позже — раздел уже есть в структуре сайта и будет дополнен текстом.</div>" +
         "</div>";
     }
     contentEl.innerHTML = html;
@@ -238,9 +254,9 @@
     if (id === "home") {
       renderHome();
       setActiveNav(null);
-      window.scrollTo({ top: 0 });
       return;
     }
+    if (!loaded) return;
     const entry = index.get(id);
     if (!entry) {
       render404();
@@ -252,7 +268,6 @@
       renderBranch(entry);
     }
     setActiveNav(id);
-    window.scrollTo({ top: 0 });
   }
 
   // --- Mobile sidebar ---
@@ -293,7 +308,26 @@
 
   window.addEventListener("hashchange", route);
 
-  // --- Init ---
+  // --- Init: подписка на Firestore в реальном времени ---
   renderSidebar("");
   route();
+
+  const treeRef = doc(db, "site", "tree");
+  onSnapshot(
+    treeRef,
+    (snap) => {
+      SITE = snap.exists() ? snap.data().sections || [] : [];
+      loaded = true;
+      rebuildIndex();
+      renderSidebar(searchInput.value);
+      const currentId = location.hash.replace(/^#/, "") || "home";
+      setActiveNav(currentId);
+      route();
+    },
+    (err) => {
+      contentEl.innerHTML = '<div class="placeholder-card"><div class="icon">&#9888;</div>' +
+        "<div><b>Не удалось подключиться к базе данных.</b><br>" + escapeHtml(err.message) +
+        "<br><br>Проверьте, что в <code>firebase-config.js</code> указаны настоящие ключи проекта Firebase.</div></div>";
+    }
+  );
 })();

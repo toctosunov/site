@@ -1,0 +1,261 @@
+/* Стили, специфичные для админ-панели. Общие переменные и цвета берутся из styles.css */
+
+body { background: var(--color-bg); }
+
+/* --- Экран входа --- */
+.login-wrap {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+#login-screen[hidden] {
+  display: none;
+}
+
+.login-card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 16px;
+  padding: 32px 28px;
+  width: 100%;
+  max-width: 360px;
+  text-align: center;
+}
+
+.login-card h2 {
+  margin: 0 0 4px;
+  font-size: 20px;
+}
+
+.login-sub {
+  color: var(--color-text-muted);
+  font-size: 13px;
+  margin: 0 0 20px;
+}
+
+.login-card label {
+  display: block;
+  text-align: left;
+  font-size: 13px;
+  color: var(--color-text-muted);
+  margin: 12px 0 4px;
+}
+
+.login-card input {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--color-border);
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-size: 14px;
+}
+
+.btn-primary {
+  margin-top: 20px;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: none;
+  background: var(--color-primary);
+  color: #fff;
+  font-size: 14.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn-primary:hover { opacity: 0.92; }
+
+.login-error {
+  margin-top: 14px;
+  background: #fdeee4;
+  color: var(--color-accent);
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 13px;
+  text-align: left;
+}
+
+.back-link {
+  display: inline-block;
+  margin-top: 18px;
+  font-size: 13px;
+  color: var(--color-text-muted);
+  text-decoration: none;
+}
+.back-link:hover { text-decoration: underline; }
+
+/* --- Шапка админки --- */
+.admin-header-right {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.save-status {
+  font-size: 12.5px;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+.save-status.saving { color: var(--color-accent); }
+.save-status.saved { color: var(--color-primary); }
+.save-status.error { color: var(--color-accent); font-weight: 600; }
+
+.btn-ghost {
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text);
+  padding: 7px 12px;
+  border-radius: 8px;
+  font-size: 13px;
+  cursor: pointer;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.btn-ghost:hover { border-color: var(--color-primary); color: var(--color-primary); }
+
+/* --- Редактор дерева --- */
+.tree-editor {
+  padding: 14px 8px 60px;
+  width: 360px;
+}
+
+.tree-toolbar {
+  padding: 4px 6px 12px;
+}
+
+.btn-add-root {
+  width: 100%;
+  padding: 9px 10px;
+  border-radius: 8px;
+  border: 1px dashed var(--color-primary);
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.btn-add-root:hover { opacity: 0.85; }
+
+.tree-node {
+  margin-bottom: 1px;
+}
+
+.tree-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 6px 5px 4px;
+  border-radius: 8px;
+}
+
+.tree-row:hover { background: var(--color-primary-soft); }
+.tree-row:hover .tree-actions { opacity: 1; }
+
+.tree-row.selected { background: var(--color-primary); color: #fff; }
+.tree-row.selected .tree-title { color: #fff; }
+.tree-row.selected .tree-actions button { color: #fff; }
+
+.tree-toggle {
+  background: none;
+  border: none;
+  cursor: pointer;
+  width: 18px;
+  flex-shrink: 0;
+  font-size: 10px;
+  color: var(--color-text-muted);
+  transition: transform 0.15s ease;
+}
+.tree-toggle.open { transform: rotate(90deg); }
+.tree-toggle.invisible { visibility: hidden; }
+
+.tree-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 13.5px;
+  line-height: 1.35;
+  background: none;
+  border: none;
+  text-align: left;
+  cursor: pointer;
+  color: var(--color-text);
+  padding: 4px 0;
+}
+
+.tree-badge-mini {
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(0,0,0,0.08);
+  margin-right: 2px;
+  flex-shrink: 0;
+}
+
+.tree-actions {
+  display: flex;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity 0.1s ease;
+  flex-shrink: 0;
+}
+
+.tree-row.selected .tree-actions { opacity: 1; }
+
+.tree-actions button {
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 13px;
+  padding: 3px 5px;
+  border-radius: 6px;
+  color: var(--color-text-muted);
+  line-height: 1;
+}
+.tree-actions button:hover { background: rgba(0,0,0,0.08); }
+
+.tree-children {
+  padding-left: 18px;
+}
+
+/* --- Панель редактора контента --- */
+.admin-content { padding-top: 20px; }
+
+.editor-topbar { margin-bottom: 14px; }
+
+.editor-title {
+  margin: 2px 0 0;
+  font-size: 22px;
+}
+
+#quill-editor {
+  background: var(--color-surface);
+  border-radius: 0 0 12px 12px;
+  min-height: 420px;
+}
+
+.ql-toolbar.ql-snow {
+  border-radius: 12px 12px 0 0;
+  background: var(--color-surface);
+  border-color: var(--color-border) !important;
+}
+.ql-container.ql-snow {
+  border-color: var(--color-border) !important;
+  font-size: 14.5px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .ql-snow .ql-stroke { stroke: var(--color-text); }
+  :root:not([data-theme="light"]) .ql-snow .ql-fill { fill: var(--color-text); }
+  :root:not([data-theme="light"]) .ql-snow .ql-picker { color: var(--color-text); }
+}
+:root[data-theme="dark"] .ql-snow .ql-stroke { stroke: var(--color-text); }
+:root[data-theme="dark"] .ql-snow .ql-fill { fill: var(--color-text); }
+:root[data-theme="dark"] .ql-snow .ql-picker { color: var(--color-text); }
+
+.content-branch-note {
+  margin-top: 10px;
+}

@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Админ-панель — Гистология, цитология и эмбриология</title>
+  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="admin.css" />
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/quill/1.3.7/quill.snow.min.css" rel="stylesheet" />
+</head>
+<body>
+
+  <!-- Экран входа -->
+  <div id="login-screen" class="login-wrap">
+    <form id="login-form" class="login-card">
+      <div class="logo" style="margin: 0 auto 14px;">Г</div>
+      <h2>Вход для авторов</h2>
+      <p class="login-sub">Гистология, цитология, эмбриология — админ-панель сайта</p>
+      <label>Email</label>
+      <input id="login-email" type="email" required autocomplete="username" placeholder="you@example.com" />
+      <label>Пароль</label>
+      <input id="login-password" type="password" required autocomplete="current-password" placeholder="••••••••" />
+      <button type="submit" class="btn-primary">Войти</button>
+      <div id="login-error" class="login-error" hidden></div>
+      <a href="index.html" class="back-link">&larr; Вернуться на сайт</a>
+    </form>
+  </div>
+
+  <!-- Приложение админки -->
+  <div id="admin-app" hidden>
+    <header class="site-header">
+      <button id="menu-toggle" class="menu-toggle" aria-label="Открыть меню">&#9776;</button>
+      <div class="logo">Г</div>
+      <div>
+        <h1>Админ-панель сайта</h1>
+        <div class="subtitle" id="user-email"></div>
+      </div>
+      <div class="admin-header-right">
+        <span id="save-status" class="save-status">—</span>
+        <a href="index.html" target="_blank" class="btn-ghost">Открыть сайт ↗</a>
+        <button id="logout-btn" class="btn-ghost">Выйти</button>
+      </div>
+    </header>
+
+    <div class="layout">
+      <div id="backdrop" class="backdrop"></div>
+
+      <nav id="tree-editor" class="sidebar tree-editor" aria-label="Редактор структуры"></nav>
+
+      <main class="content admin-content">
+        <div id="editor-empty" class="placeholder-card">
+          <div class="icon">&#9998;</div>
+          <div>Выберите тему слева, чтобы написать или отредактировать текст. Темой может быть только раздел без вложенных подпунктов.</div>
+        </div>
+
+        <div id="editor-panel" hidden>
+          <div class="editor-topbar">
+            <div>
+              <div class="breadcrumb" id="editor-breadcrumb"></div>
+              <h2 id="editor-title" class="editor-title"></h2>
+            </div>
+          </div>
+          <div id="quill-editor"></div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/quill/1.3.7/quill.min.js"></script>
+  <script type="module" src="admin.js"></script>
+</body>
+</html>
