@@ -259,3 +259,10 @@ body { background: var(--color-bg); }
 .content-branch-note {
   margin-top: 10px;
 }
+
+.ql-editor img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 8px;
+  margin: 6px 0;
+}

@@ -14,13 +14,22 @@ import {
   getDoc,
   setDoc,
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import {
+  getStorage,
+  ref as storageRef,
+  uploadBytes,
+  getDownloadURL,
+} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js";
 import { firebaseConfig } from "./firebase-config.js";
 import { SEED_TREE } from "./seed-data.js";
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
+const storage = getStorage(app);
 const TREE_REF = doc(db, "site", "tree");
+
+const MAX_IMAGE_MB = 8;
 
 // --- DOM ---
 const loginScreen = document.getElementById("login-screen");
@@ -375,14 +384,19 @@ function ensureQuill() {
   quill = new Quill("#quill-editor", {
     theme: "snow",
     modules: {
-      toolbar: [
-        [{ header: [2, 3, false] }],
-        ["bold", "italic", "underline"],
-        [{ list: "ordered" }, { list: "bullet" }],
-        ["blockquote"],
-        ["link"],
-        ["clean"],
-      ],
+      toolbar: {
+        container: [
+          [{ header: [2, 3, false] }],
+          ["bold", "italic", "underline"],
+          [{ list: "ordered" }, { list: "bullet" }],
+          ["blockquote"],
+          ["link", "image"],
+          ["clean"],
+        ],
+        handlers: {
+          image: handleImageUpload,
+        },
+      },
     },
   });
   quill.on("text-change", () => {
@@ -393,6 +407,46 @@ function ensureQuill() {
     scheduleSave();
   });
   return quill;
+}
+
+function handleImageUpload() {
+  const input = document.createElement("input");
+  input.setAttribute("type", "file");
+  input.setAttribute("accept", "image/*");
+  input.click();
+
+  input.onchange = async () => {
+    const file = input.files && input.files[0];
+    if (!file) return;
+
+    if (!file.type.startsWith("image/")) {
+      alert("Можно загружать только файлы изображений.");
+      return;
+    }
+    if (file.size > MAX_IMAGE_MB * 1024 * 1024) {
+      alert("Файл слишком большой — максимум " + MAX_IMAGE_MB + " МБ.");
+      return;
+    }
+
+    const range = quill.getSelection(true) || { index: quill.getLength() };
+    const placeholder = "Загрузка изображения…";
+    quill.insertText(range.index, placeholder, { italic: true }, "user");
+
+    try {
+      const safeName = file.name.replace(/[^a-zA-Z0-9.\-_]/g, "_");
+      const path = "images/" + Date.now() + "-" + safeName;
+      const fileRef = storageRef(storage, path);
+      await uploadBytes(fileRef, file);
+      const url = await getDownloadURL(fileRef);
+
+      quill.deleteText(range.index, placeholder.length, "user");
+      quill.insertEmbed(range.index, "image", url, "user");
+      quill.setSelection(range.index + 1, 0, "user");
+    } catch (err) {
+      quill.deleteText(range.index, placeholder.length, "user");
+      alert("Не удалось загрузить изображение: " + err.message);
+    }
+  };
 }
 
 function renderEditorForSelection() {
