@@ -12,10 +12,10 @@
 // менять не нужно, ни в app.js, ни в admin.js.
 
 export const firebaseConfig = {
-  apiKey: "ЗАМЕНИТЕ_НА_СВОЙ_apiKey",
-  authDomain: "ЗАМЕНИТЕ_НА_СВОЙ_authDomain",
-  projectId: "ЗАМЕНИТЕ_НА_СВОЙ_projectId",
-  storageBucket: "ЗАМЕНИТЕ_НА_СВОЙ_storageBucket",
-  messagingSenderId: "ЗАМЕНИТЕ_НА_СВОЙ_messagingSenderId",
-  appId: "ЗАМЕНИТЕ_НА_СВОЙ_appId",
+  apiKey: "AIzaSyA2CcULAR9QjpZ5ebx4DCr2GvHkBjDyva8",
+  authDomain: "infosite-4f5b2.firebaseapp.com",
+  projectId: "infosite-4f5b2",
+  storageBucket: "infosite-4f5b2.firebasestorage.app",
+  messagingSenderId: "128127097650",
+  appId: "1:128127097650:web:60737f69ed4d65e1ca952b",
 };
