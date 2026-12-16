@@ -152,7 +152,7 @@ const SITE_TITLE_FALLBACK = "Гистология, цитология и эмб�
   function renderBreadcrumb(path) {
     const crumbs = ['<a href="#home" data-link>Главная</a>'];
     path.forEach((n) => {
-      crumbs.push('<a href="#' + n.id + '" data-link>' + escapeHtml(n.title) + "</a>");
+      crumbs.push('<a href="#' + escapeAttr(n.id) + '" data-link>' + escapeHtml(n.title) + "</a>");
     });
     return '<div class="breadcrumb">' + crumbs.join(" &rsaquo; ") + "</div>";
   }
@@ -161,6 +161,23 @@ const SITE_TITLE_FALLBACK = "Гистология, цитология и эмб�
     const div = document.createElement("div");
     div.textContent = str;
     return div.innerHTML;
+  }
+
+  // Для значений внутри атрибутов (href="...", data-id="...") — экранируем и кавычки.
+  function escapeAttr(str) {
+    return escapeHtml(String(str)).replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  }
+
+  // Текст тем приходит из базы как готовый HTML. Перед показом чистим его
+  // (убираем скрипты, onerror=... и т.п.), оставляя форматирование, картинки,
+  // размеры/выравнивание картинок и размер шрифта.
+  function sanitizeContent(html) {
+    if (!window.DOMPurify) return null;
+    return window.DOMPurify.sanitize(html, {
+      USE_PROFILES: { html: true },
+      ADD_ATTR: ["target", "data-align"],
+      FORBID_TAGS: ["style", "form", "input", "button", "iframe", "object", "embed"],
+    });
   }
 
   function renderHome() {
@@ -206,7 +223,7 @@ const SITE_TITLE_FALLBACK = "Гистология, цитология и эмб�
       : done > 0
         ? '<span class="badge todo">частично: ' + done + "/" + total + "</span>"
         : '<span class="badge todo">в разработке</span>';
-    return '<a class="topic-tile" href="#' + node.id + '" data-link>' +
+    return '<a class="topic-tile" href="#' + escapeAttr(node.id) + '" data-link>' +
       '<div class="tile-title">' + escapeHtml(node.title) + "</div>" +
       '<div class="tile-meta">' + badge + "</div>" +
       "</a>";
@@ -225,7 +242,13 @@ const SITE_TITLE_FALLBACK = "Гистология, цитология и эмб�
     let html = renderBreadcrumb(entry.path.slice(0, -1));
     html += '<div class="article"><h2>' + escapeHtml(node.title) + "</h2>";
     if (node.content) {
-      html += '<div class="card">' + node.content + "</div>";
+      const clean = sanitizeContent(node.content);
+      if (clean === null) {
+        html += '<div class="placeholder-card"><div class="icon">&#9888;</div>' +
+          "<div><b>Не удалось загрузить модуль безопасности.</b><br>Обновите страницу.</div></div>";
+      } else {
+        html += '<div class="card rich-content">' + clean + "</div>";
+      }
     } else {
       html += '<div class="placeholder-card">' +
         '<div class="icon">&#128214;</div>' +

@@ -252,7 +252,18 @@ body { background: var(--color-bg); }
 #quill-editor {
   background: var(--color-surface);
   border-radius: 0 0 12px 12px;
-  min-height: 420px;
+}
+
+/* Поле текста растёт вместе с текстом (раньше у него была своя прокрутка
+   внутри ограниченной по высоте области). */
+#quill-editor.ql-container {
+  height: auto;
+}
+#quill-editor .ql-editor {
+  height: auto;
+  min-height: 65vh;
+  overflow-y: visible;
+  padding: 16px 20px;
 }
 
 .upload-overlay[hidden] {
@@ -296,10 +307,21 @@ body { background: var(--color-bg); }
   border-radius: 12px 12px 0 0;
   background: var(--color-surface);
   border-color: var(--color-border) !important;
+  /* панель инструментов остаётся на виду при прокрутке длинного текста */
+  position: sticky;
+  top: var(--header-height);
+  z-index: 12;
 }
 .ql-container.ql-snow {
   border-color: var(--color-border) !important;
-  font-size: 14.5px;
+  font-size: var(--content-font-size);
+}
+
+/* Подписи выпадающего списка «размер текста» */
+.ql-toolbar.ql-snow .ql-picker.ql-size { width: 108px; }
+.ql-toolbar.ql-snow .ql-picker.ql-size .ql-picker-label::before,
+.ql-toolbar.ql-snow .ql-picker.ql-size .ql-picker-item::before {
+  content: "Обычный";
 }
 
 @media (prefers-color-scheme: dark) {
@@ -315,9 +337,38 @@ body { background: var(--color-bg); }
   margin-top: 10px;
 }
 
-.ql-editor img {
-  max-width: 100%;
-  height: auto;
-  border-radius: 8px;
-  margin: 6px 0;
+
+.ql-toolbar.ql-snow .ql-picker.ql-size .ql-picker-label[data-value="12px"]::before,
+.ql-toolbar.ql-snow .ql-picker.ql-size .ql-picker-item[data-value="12px"]::before {
+  content: "12 px";
 }
+.ql-toolbar.ql-snow .ql-picker.ql-size .ql-picker-label[data-value="14px"]::before,
+.ql-toolbar.ql-snow .ql-picker.ql-size .ql-picker-item[data-value="14px"]::before {
+  content: "14 px";
+}
+.ql-toolbar.ql-snow .ql-picker.ql-size .ql-picker-label[data-value="18px"]::before,
+.ql-toolbar.ql-snow .ql-picker.ql-size .ql-picker-item[data-value="18px"]::before {
+  content: "18 px";
+}
+.ql-toolbar.ql-snow .ql-picker.ql-size .ql-picker-label[data-value="20px"]::before,
+.ql-toolbar.ql-snow .ql-picker.ql-size .ql-picker-item[data-value="20px"]::before {
+  content: "20 px";
+}
+.ql-toolbar.ql-snow .ql-picker.ql-size .ql-picker-label[data-value="24px"]::before,
+.ql-toolbar.ql-snow .ql-picker.ql-size .ql-picker-item[data-value="24px"]::before {
+  content: "24 px";
+}
+.ql-toolbar.ql-snow .ql-picker.ql-size .ql-picker-label[data-value="28px"]::before,
+.ql-toolbar.ql-snow .ql-picker.ql-size .ql-picker-item[data-value="28px"]::before {
+  content: "28 px";
+}
+.ql-toolbar.ql-snow .ql-picker.ql-size .ql-picker-label[data-value="32px"]::before,
+.ql-toolbar.ql-snow .ql-picker.ql-size .ql-picker-item[data-value="32px"]::before {
+  content: "32 px";
+}
+
+/* В редакторе Quill сбрасывает отступы у абзацев и заголовков —
+   возвращаем те же, что на публичном сайте, чтобы вид совпадал. */
+.ql-editor.rich-content p { margin: 0 0 0.8em; }
+.ql-editor.rich-content h2 { margin: 1em 0 0.5em; }
+.ql-editor.rich-content h3 { margin: 1em 0 0.5em; }

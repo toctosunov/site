@@ -60,7 +60,6 @@ let selectedId = null;
 let quill = null;
 let expanded = new Set();
 let saveTimer = null;
-let applyingRemoteContent = false;
 
 // ===================== АВТОРИЗАЦИЯ =====================
 
@@ -221,6 +220,13 @@ function addRootSection() {
 function addChild(parentId) {
   const entry = findEntry(parentId);
   if (!entry) return;
+  if (entry.node.content) {
+    const ok = confirm(
+      "У темы «" + entry.node.title + "» уже есть текст. Если добавить в неё подпункт, " +
+      "тема станет разделом, а её текст будет удалён. Продолжить?"
+    );
+    if (!ok) return;
+  }
   const title = prompt("Название новой темы/подраздела:");
   if (!title || !title.trim()) return;
   if (!entry.node.children) entry.node.children = [];
@@ -394,12 +400,55 @@ function iconBtn(symbol, title, onClick, disabled) {
 // ===================== РЕДАКТОР КОНТЕНТА (QUILL) =====================
 
 let blotFormatterRegistered = false;
+let quillFormatsRegistered = false;
+
+// Доступные размеры текста. «Обычный» размер задаётся в styles.css
+// (--content-font-size); эти значения сохраняются в тексте как font-size: Npx
+// и одинаково выглядят в редакторе и на сайте.
+const FONT_SIZES = ["12px", "14px", "18px", "20px", "24px", "28px", "32px"];
+
+function registerQuillFormats() {
+  if (quillFormatsRegistered) return;
+  quillFormatsRegistered = true;
+
+  // 1) Размер шрифта: инлайн-стиль font-size с ограниченным набором значений.
+  const SizeStyle = Quill.import("attributors/style/size");
+  SizeStyle.whitelist = FONT_SIZES;
+  Quill.register(SizeStyle, true);
+
+  // 2) Картинка, у которой выравнивание (data-align) — полноценный формат
+  // редактора, как ширина и высота. Без этого Quill «не замечал» смену
+  // выравнивания: изменение не вызывало сохранение и терялось.
+  const BaseImage = Quill.import("formats/image");
+  const IMAGE_ATTRS = ["alt", "height", "width", "data-align"];
+  class AlignedImage extends BaseImage {
+    static formats(domNode) {
+      return IMAGE_ATTRS.reduce((formats, attr) => {
+        if (domNode.hasAttribute(attr)) formats[attr] = domNode.getAttribute(attr);
+        return formats;
+      }, {});
+    }
+    format(name, value) {
+      if (IMAGE_ATTRS.includes(name)) {
+        if (value) this.domNode.setAttribute(name, value);
+        else this.domNode.removeAttribute(name);
+      } else {
+        super.format(name, value);
+      }
+    }
+  }
+  Quill.register(AlignedImage, true);
+}
 
 function ensureQuill() {
   if (quill) return quill;
 
+  registerQuillFormats();
+
   // Модуль для ресайза (маркеры по углам) и выравнивания картинок
-  // (влево / по центру / вправо / во всю ширину) прямо в тексте.
+  // (влево / по центру / вправо) прямо в тексте. applyStyle: false — модуль
+  // ставит только атрибут data-align, а как именно выглядит выравнивание,
+  // описано в CSS (styles.css), поэтому на сайте оно выглядит так же, как в редакторе.
   if (!blotFormatterRegistered && window.QuillBlotFormatter) {
     const BlotFormatter = window.QuillBlotFormatter.default || window.QuillBlotFormatter;
     Quill.register("modules/blotFormatter", BlotFormatter);
@@ -410,6 +459,7 @@ function ensureQuill() {
     toolbar: {
       container: [
         [{ header: [2, 3, false] }],
+        [{ size: FONT_SIZES }],
         ["bold", "italic", "underline"],
         [{ list: "ordered" }, { list: "bullet" }],
         ["blockquote"],
@@ -422,18 +472,33 @@ function ensureQuill() {
     },
   };
   if (blotFormatterRegistered) {
-    modules.blotFormatter = {};
+    modules.blotFormatter = { align: { aligner: { applyStyle: false } } };
   }
 
   quill = new Quill("#quill-editor", { theme: "snow", modules });
-  quill.on("text-change", () => {
-    if (applyingRemoteContent) return;
+  // Те же стили, что и у текста на публичном сайте (см. .rich-content в styles.css).
+  quill.root.classList.add("rich-content");
+
+  quill.on("text-change", (delta, oldDelta, source) => {
+    if (source === "silent") return;
     const entry = findEntry(selectedId);
     if (!entry) return;
     entry.node.content = quill.root.innerHTML;
     scheduleSave();
   });
   return quill;
+}
+
+// Чистим HTML перед загрузкой в редактор: в базе мог оказаться «грязный» код,
+// а админка работает под вашим входом.
+function cleanForEditor(html) {
+  if (!html) return "";
+  if (!window.DOMPurify) return "";
+  return window.DOMPurify.sanitize(html, {
+    USE_PROFILES: { html: true },
+    ADD_ATTR: ["target", "data-align"],
+    FORBID_TAGS: ["style", "form", "input", "button", "iframe", "object", "embed"],
+  });
 }
 
 function handleImageUpload() {
@@ -515,9 +580,10 @@ function renderEditorForSelection() {
   editorTitle.textContent = entry.node.title;
 
   const q = ensureQuill();
-  applyingRemoteContent = true;
-  q.root.innerHTML = entry.node.content || "";
-  applyingRemoteContent = false;
+  // Подставляем текст и сразу «тихо» синхронизируем модель редактора,
+  // чтобы простой выбор темы не запускал сохранение.
+  q.root.innerHTML = cleanForEditor(entry.node.content);
+  q.update("silent");
 }
 
 function escapeHtml(str) {

@@ -8,6 +8,7 @@
   --color-primary-dark: #15524363;
   --color-primary-soft: #e4f3ee;
   --color-accent: #c4572a;
+  --content-font-size: 16px; /* размер основного текста тем — один на сайте и в редакторе */
   --sidebar-width: 320px;
   --header-height: 60px;
 }
@@ -42,6 +43,14 @@ html, body {
   margin: 0;
   padding: 0;
   height: 100%;
+}
+
+/* Запрещаем мобильным браузерам самим «подгонять» размер текста:
+   из-за этого длинные абзацы выглядели мельче коротких. */
+html {
+  -webkit-text-size-adjust: 100%;
+  -moz-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 
 body {
@@ -266,8 +275,66 @@ a { color: var(--color-primary); }
   color: var(--color-primary);
 }
 
-.article p, .article li {
-  font-size: 14.5px;
+/* Текст темы (одинаково на сайте и в редакторе админки) */
+.rich-content {
+  font-size: var(--content-font-size);
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+  display: flow-root; /* чтобы обтекаемые картинки не вылезали за карточку */
+}
+
+.rich-content p,
+.rich-content li,
+.rich-content blockquote {
+  font-size: 1em;
+}
+
+.rich-content p { margin: 0 0 0.8em; }
+
+.rich-content h2 { font-size: 1.5em; margin: 1em 0 0.5em; }
+.rich-content h3 { font-size: 1.17em; margin: 1em 0 0.5em; }
+
+.rich-content blockquote {
+  margin: 0.8em 0;
+  padding: 2px 0 2px 14px;
+  border-left: 4px solid var(--color-border);
+  color: var(--color-text-muted);
+}
+
+.rich-content img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 10px;
+  margin: 10px 0;
+  display: block;
+}
+
+/* Выравнивание картинок: атрибут data-align ставит редактор в админке */
+.rich-content img[data-align="left"] {
+  float: left;
+  display: inline;
+  margin: 6px 1.2em 1em 0;
+}
+.rich-content img[data-align="right"] {
+  float: right;
+  display: inline;
+  margin: 6px 0 1em 1.2em;
+}
+.rich-content img[data-align="center"] {
+  float: none;
+  display: block;
+  margin: 10px auto;
+}
+
+/* На узких экранах обтекание не нужно: картинка занимает свою строку,
+   но выравнивание сохраняется */
+@media (max-width: 560px) {
+  .rich-content img[data-align="left"] {
+    float: none; display: block; margin: 10px auto 10px 0;
+  }
+  .rich-content img[data-align="right"] {
+    float: none; display: block; margin: 10px 0 10px auto;
+  }
 }
 
 .article ul, .article ol {
