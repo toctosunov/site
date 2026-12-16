@@ -309,31 +309,32 @@ a { color: var(--color-primary); }
   display: block;
 }
 
-/* Выравнивание картинок: атрибут data-align ставит редактор в админке */
+/* Выравнивание картинок: атрибут data-align ставит редактор в админке.
+   !important — чтобы старые инлайн-стили в сохранённых текстах ничего не ломали. */
 .rich-content img[data-align="left"] {
-  float: left;
-  display: inline;
-  margin: 6px 1.2em 1em 0;
+  float: left !important;
+  display: inline !important;
+  margin: 6px 1.2em 1em 0 !important;
 }
 .rich-content img[data-align="right"] {
-  float: right;
-  display: inline;
-  margin: 6px 0 1em 1.2em;
+  float: right !important;
+  display: inline !important;
+  margin: 6px 0 1em 1.2em !important;
 }
 .rich-content img[data-align="center"] {
-  float: none;
-  display: block;
-  margin: 10px auto;
+  float: none !important;
+  display: block !important;
+  margin: 10px auto !important;
 }
 
 /* На узких экранах обтекание не нужно: картинка занимает свою строку,
    но выравнивание сохраняется */
 @media (max-width: 560px) {
   .rich-content img[data-align="left"] {
-    float: none; display: block; margin: 10px auto 10px 0;
+    float: none !important; display: block !important; margin: 10px auto 10px 0 !important;
   }
   .rich-content img[data-align="right"] {
-    float: none; display: block; margin: 10px 0 10px auto;
+    float: none !important; display: block !important; margin: 10px 0 10px auto !important;
   }
 }
 

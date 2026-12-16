@@ -22,6 +22,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js";
 import { firebaseConfig } from "./firebase-config.js";
 import { SEED_TREE } from "./seed-data.js";
+import { sanitizeRichText } from "./sanitize.js?v=3";
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
@@ -30,7 +31,7 @@ const storage = getStorage(app);
 const TREE_REF = doc(db, "site", "tree");
 
 const MAX_IMAGE_MB = 8;
-const BUILD = "2"; // версия админки: показывается в шапке, чтобы было видно, что загрузилась свежая
+const BUILD = "3"; // версия админки: показывается в шапке, чтобы было видно, что загрузилась свежая
 
 // --- DOM ---
 const loginScreen = document.getElementById("login-screen");
@@ -494,12 +495,7 @@ function ensureQuill() {
 // а админка работает под вашим входом.
 function cleanForEditor(html) {
   if (!html) return "";
-  if (!window.DOMPurify) return "";
-  return window.DOMPurify.sanitize(html, {
-    USE_PROFILES: { html: true },
-    ADD_ATTR: ["target", "data-align"],
-    FORBID_TAGS: ["style", "form", "input", "button", "iframe", "object", "embed"],
-  });
+  return sanitizeRichText(html) || "";
 }
 
 function handleImageUpload() {

@@ -4,6 +4,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { getFirestore, doc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
+import { sanitizeRichText } from "./sanitize.js?v=3";
 
 const app = initializeApp(firebaseConfig);
 const db = getFirestore(app);
@@ -168,16 +169,10 @@ const SITE_TITLE_FALLBACK = "Гистология, цитология и эмб�
     return escapeHtml(String(str)).replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   }
 
-  // Текст тем приходит из базы как готовый HTML. Перед показом чистим его
-  // (убираем скрипты, onerror=... и т.п.), оставляя форматирование, картинки,
-  // размеры/выравнивание картинок и размер шрифта.
+  // Текст тем приходит из базы как готовый HTML — перед показом чистим его
+  // (см. sanitize.js). null означает, что модуль очистки не загрузился.
   function sanitizeContent(html) {
-    if (!window.DOMPurify) return null;
-    return window.DOMPurify.sanitize(html, {
-      USE_PROFILES: { html: true },
-      ADD_ATTR: ["target", "data-align"],
-      FORBID_TAGS: ["style", "form", "input", "button", "iframe", "object", "embed"],
-    });
+    return sanitizeRichText(html);
   }
 
   function renderHome() {
