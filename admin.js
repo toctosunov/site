@@ -30,6 +30,7 @@ const storage = getStorage(app);
 const TREE_REF = doc(db, "site", "tree");
 
 const MAX_IMAGE_MB = 8;
+const BUILD = "2"; // версия админки: показывается в шапке, чтобы было видно, что загрузилась свежая
 
 // --- DOM ---
 const loginScreen = document.getElementById("login-screen");
@@ -94,7 +95,7 @@ onAuthStateChanged(auth, async (user) => {
   if (user) {
     loginScreen.hidden = true;
     adminApp.hidden = false;
-    userEmailEl.textContent = user.email;
+    userEmailEl.textContent = user.email + " · v" + BUILD;
     await bootAdmin();
   } else {
     adminApp.hidden = true;
