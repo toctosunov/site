@@ -455,10 +455,11 @@ function handleImageUpload() {
       return;
     }
 
-    // Запоминаем место вставки заранее — само поле редактора
-    // в это время заблокировано, курсор трогать не нужно.
+    // Запоминаем место вставки заранее. Сам редактор НЕ отключаем
+    // через quill.enable(false) — это мешает модулю blotFormatter
+    // корректно вставить картинку. От кликов во время загрузки
+    // защищает полупрозрачный оверлей поверх редактора (см. CSS).
     const range = quill.getSelection(true) || { index: quill.getLength() };
-    quill.enable(false);
     uploadOverlay.hidden = false;
 
     try {
@@ -470,11 +471,19 @@ function handleImageUpload() {
 
       quill.insertEmbed(range.index, "image", url, "user");
       quill.setSelection(range.index + 1, 0, "user");
+
+      // insertEmbed иногда не поднимает text-change синхронно в связке
+      // с blotFormatter — досохраняем содержимое явно, на всякий случай.
+      const entry = findEntry(selectedId);
+      if (entry) {
+        entry.node.content = quill.root.innerHTML;
+        scheduleSave();
+      }
     } catch (err) {
+      console.error("Ошибка загрузки изображения:", err);
       alert("Не удалось загрузить изображение: " + err.message);
     } finally {
       uploadOverlay.hidden = true;
-      quill.enable(true);
       quill.focus();
     }
   };
