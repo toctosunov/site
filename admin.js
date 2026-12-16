@@ -51,6 +51,8 @@ const editorTitle = document.getElementById("editor-title");
 
 const menuToggle = document.getElementById("menu-toggle");
 const backdrop = document.getElementById("backdrop");
+const saveNowBtn = document.getElementById("save-now-btn");
+const uploadOverlay = document.getElementById("upload-overlay");
 
 // --- Состояние ---
 let tree = [];
@@ -123,7 +125,14 @@ function scheduleSave() {
   saveTimer = setTimeout(doSave, 900);
 }
 
+saveNowBtn.addEventListener("click", () => {
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  doSave();
+});
+
 async function doSave() {
+  saveTimer = null;
   try {
     await setDoc(TREE_REF, { sections: tree });
     setSaveStatus("saved");
@@ -345,11 +354,11 @@ function renderTreeNode(node, depth, siblings, idx) {
   const actions = document.createElement("div");
   actions.className = "tree-actions";
 
-  actions.appendChild(iconBtn("↑", "Переместить вверх", () => moveNode(node.id, -1)));
-  actions.appendChild(iconBtn("↓", "Переместить вниз", () => moveNode(node.id, 1)));
+  actions.appendChild(iconBtn("↑", "Переместить вверх", () => moveNode(node.id, -1), idx === 0));
+  actions.appendChild(iconBtn("↓", "Переместить вниз", () => moveNode(node.id, 1), idx === siblings.length - 1));
   actions.appendChild(iconBtn("+", "Добавить подраздел/тему внутрь", () => addChild(node.id)));
-  actions.appendChild(iconBtn("✎", "Переименовать", () => renameNode(node.id)));
-  actions.appendChild(iconBtn("✕", "Удалить", () => deleteNode(node.id)));
+  actions.appendChild(iconBtn("✏️", "Переименовать", () => renameNode(node.id)));
+  actions.appendChild(iconBtn("🗑️", "Удалить", () => deleteNode(node.id)));
   row.appendChild(actions);
 
   wrap.appendChild(row);
@@ -366,10 +375,15 @@ function renderTreeNode(node, depth, siblings, idx) {
   return wrap;
 }
 
-function iconBtn(symbol, title, onClick) {
+function iconBtn(symbol, title, onClick, disabled) {
   const b = document.createElement("button");
+  b.type = "button";
   b.textContent = symbol;
   b.title = title;
+  b.setAttribute("aria-label", title);
+  if (disabled) {
+    b.disabled = true;
+  }
   b.addEventListener("click", (e) => {
     e.stopPropagation();
     onClick();
@@ -379,26 +393,39 @@ function iconBtn(symbol, title, onClick) {
 
 // ===================== РЕДАКТОР КОНТЕНТА (QUILL) =====================
 
+let blotFormatterRegistered = false;
+
 function ensureQuill() {
   if (quill) return quill;
-  quill = new Quill("#quill-editor", {
-    theme: "snow",
-    modules: {
-      toolbar: {
-        container: [
-          [{ header: [2, 3, false] }],
-          ["bold", "italic", "underline"],
-          [{ list: "ordered" }, { list: "bullet" }],
-          ["blockquote"],
-          ["link", "image"],
-          ["clean"],
-        ],
-        handlers: {
-          image: handleImageUpload,
-        },
+
+  // Модуль для ресайза (маркеры по углам) и выравнивания картинок
+  // (влево / по центру / вправо / во всю ширину) прямо в тексте.
+  if (!blotFormatterRegistered && window.QuillBlotFormatter) {
+    const BlotFormatter = window.QuillBlotFormatter.default || window.QuillBlotFormatter;
+    Quill.register("modules/blotFormatter", BlotFormatter);
+    blotFormatterRegistered = true;
+  }
+
+  const modules = {
+    toolbar: {
+      container: [
+        [{ header: [2, 3, false] }],
+        ["bold", "italic", "underline"],
+        [{ list: "ordered" }, { list: "bullet" }],
+        ["blockquote"],
+        ["link", "image"],
+        ["clean"],
+      ],
+      handlers: {
+        image: handleImageUpload,
       },
     },
-  });
+  };
+  if (blotFormatterRegistered) {
+    modules.blotFormatter = {};
+  }
+
+  quill = new Quill("#quill-editor", { theme: "snow", modules });
   quill.on("text-change", () => {
     if (applyingRemoteContent) return;
     const entry = findEntry(selectedId);
@@ -428,9 +455,11 @@ function handleImageUpload() {
       return;
     }
 
+    // Запоминаем место вставки заранее — само поле редактора
+    // в это время заблокировано, курсор трогать не нужно.
     const range = quill.getSelection(true) || { index: quill.getLength() };
-    const placeholder = "Загрузка изображения…";
-    quill.insertText(range.index, placeholder, { italic: true }, "user");
+    quill.enable(false);
+    uploadOverlay.hidden = false;
 
     try {
       const safeName = file.name.replace(/[^a-zA-Z0-9.\-_]/g, "_");
@@ -439,12 +468,14 @@ function handleImageUpload() {
       await uploadBytes(fileRef, file);
       const url = await getDownloadURL(fileRef);
 
-      quill.deleteText(range.index, placeholder.length, "user");
       quill.insertEmbed(range.index, "image", url, "user");
       quill.setSelection(range.index + 1, 0, "user");
     } catch (err) {
-      quill.deleteText(range.index, placeholder.length, "user");
       alert("Не удалось загрузить изображение: " + err.message);
+    } finally {
+      uploadOverlay.hidden = true;
+      quill.enable(true);
+      quill.focus();
     }
   };
 }
