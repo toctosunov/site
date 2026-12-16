@@ -3,18 +3,38 @@ rules_version = '2';
 // Правила доступа к базе данных сайта.
 //
 // Как применить: Firebase Console → Firestore Database → вкладка Rules →
-// вставить этот текст целиком вместо того, что там есть → Publish.
+// вставить этот текст целиком вместо того, что там есть → Publish
+// (или командой `firebase deploy --only firestore:rules`).
 //
 // Логика:
-//  - Читать содержимое сайта (document site/tree) может кто угодно —
-//    это нужно, чтобы публичный сайт на GitHub Pages открывался без входа.
-//  - Изменять может только тот, кто вошёл в аккаунт Firebase Authentication
-//    (то есть автор, добавленный вами на вкладке Authentication → Users).
+//  - Читать содержимое сайта (документы коллекции site: структура site/tree
+//    и тексты тем site/topic-<id>) может кто угодно — иначе публичный сайт
+//    не откроется без входа.
+//  - Писать может только АВТОР: пользователь, для которого в коллекции admins
+//    создан документ с его UID (admins/<uid>). Просто «быть залогиненным» мало:
+//    ключи Firebase публичны, и без этой проверки зарегистрироваться и править
+//    сайт смог бы кто угодно (если включена самостоятельная регистрация).
+//
+// ВАЖНО: ПЕРЕД публикацией этих правил создайте документ admins/<ваш UID> —
+// иначе вы сами потеряете право редактировать. См. README, раздел «Авторы».
 service cloud.firestore {
   match /databases/{database}/documents {
+
+    function isAdmin() {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
     match /site/{docId} {
       allow read: if true;
-      allow write: if request.auth != null;
+      allow write: if isAdmin();
+    }
+
+    // Список авторов. Человек может прочитать только свою запись;
+    // добавлять и удалять авторов можно только в консоли Firebase.
+    match /admins/{uid} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow write: if false;
     }
   }
 }

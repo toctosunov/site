@@ -1,6 +1,11 @@
 // Админ-панель: вход по email/паролю, редактирование дерева разделов
-// и визуальный редактор текста (Quill). Всё хранится в Firestore,
-// изменения автосохраняются и сразу видны на публичном сайте.
+// и визуальный редактор текста (Quill). Всё хранится в Firestore
+// и сразу видно на публичном сайте.
+//
+// Модель данных (подробнее в tree-utils.js):
+//   site/tree        — структура разделов (без текстов), меняется ТРАНЗАКЦИЯМИ поверх
+//                      свежих данных, поэтому правки двух авторов не затирают друг друга;
+//   site/topic-<id>  — текст одной темы, у каждой свой документ (свой лимит 1 МБ).
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import {
   getAuth,
@@ -13,6 +18,11 @@ import {
   doc,
   getDoc,
   setDoc,
+  deleteDoc,
+  onSnapshot,
+  runTransaction,
+  writeBatch,
+  serverTimestamp,
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import {
   getStorage,
@@ -22,16 +32,29 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js";
 import { firebaseConfig } from "./firebase-config.js";
 import { SEED_TREE } from "./seed-data.js";
-import { sanitizeRichText } from "./sanitize.js?v=3";
+import { sanitizeRichText } from "./sanitize.js?v=4";
+import {
+  findIn,
+  collectIds,
+  isLeaf,
+  isReservedId,
+  hasLegacyContent,
+  splitTree,
+  topicDocId,
+} from "./tree-utils.js?v=4";
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
 const storage = getStorage(app);
 const TREE_REF = doc(db, "site", "tree");
+const topicRef = (id) => doc(db, "site", topicDocId(id));
 
 const MAX_IMAGE_MB = 8;
-const BUILD = "3"; // версия админки: показывается в шапке, чтобы было видно, что загрузилась свежая
+const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
+// Документ Firestore не может быть больше 1 МБ — оставляем запас.
+const MAX_TOPIC_BYTES = 900 * 1024;
+const BUILD = "4"; // версия админки: показывается в шапке, чтобы было видно, что загрузилась свежая
 
 // --- DOM ---
 const loginScreen = document.getElementById("login-screen");
@@ -57,11 +80,19 @@ const saveNowBtn = document.getElementById("save-now-btn");
 const uploadOverlay = document.getElementById("upload-overlay");
 
 // --- Состояние ---
-let tree = [];
+let tree = [];            // актуальная структура (обновляется из Firestore в реальном времени)
+let booted = false;       // true, когда структура успешно загружена — до этого сохранять нельзя
 let selectedId = null;
 let quill = null;
 let expanded = new Set();
-let saveTimer = null;
+let treeUnsub = null;
+let editorMode = "none";  // "none" | "branch" | "leaf" — что сейчас показано справа
+let openToken = 0;        // защита от гонки при быстром переключении тем
+
+// Тексты тем, которые ещё не ушли в Firestore: id -> { html, has }
+const pendingContent = new Map();
+let flushTimer = null;
+let flushChain = Promise.resolve();
 
 // ===================== АВТОРИЗАЦИЯ =====================
 
@@ -75,7 +106,10 @@ loginForm.addEventListener("submit", (e) => {
     });
 });
 
-logoutBtn.addEventListener("click", () => signOut(auth));
+logoutBtn.addEventListener("click", async () => {
+  await flushContent(); // не теряем текст, который ещё не успел сохраниться
+  signOut(auth);
+});
 
 function humanAuthError(code) {
   switch (code) {
@@ -99,48 +133,204 @@ onAuthStateChanged(auth, async (user) => {
     userEmailEl.textContent = user.email + " · v" + BUILD;
     await bootAdmin();
   } else {
+    stopAdmin();
     adminApp.hidden = true;
     loginScreen.hidden = false;
   }
 });
 
-// ===================== ЗАГРУЗКА / СОХРАНЕНИЕ ДЕРЕВА =====================
+// ===================== ЗАГРУЗКА / СОХРАНЕНИЕ =====================
+
+function stopAdmin() {
+  if (treeUnsub) treeUnsub();
+  treeUnsub = null;
+  booted = false;
+  tree = [];
+  selectedId = null;
+  editorMode = "none";
+  pendingContent.clear();
+  clearTimeout(flushTimer);
+  flushTimer = null;
+}
 
 async function bootAdmin() {
+  stopAdmin();
   setSaveStatus("loading");
-  const snap = await getDoc(TREE_REF);
-  if (snap.exists()) {
-    tree = snap.data().sections || [];
-  } else {
-    tree = structuredClone(SEED_TREE);
-    await setDoc(TREE_REF, { sections: tree });
-  }
-  setSaveStatus("saved");
-  renderTree();
-  renderEditorForSelection();
-}
-
-function scheduleSave() {
-  setSaveStatus("saving");
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(doSave, 900);
-}
-
-saveNowBtn.addEventListener("click", () => {
-  clearTimeout(saveTimer);
-  saveTimer = null;
-  doSave();
-});
-
-async function doSave() {
-  saveTimer = null;
   try {
-    await setDoc(TREE_REF, { sections: tree });
-    setSaveStatus("saved");
+    const snap = await getDoc(TREE_REF);
+    if (!snap.exists()) {
+      await seedDatabase();
+    } else if (hasLegacyContent(snap.data().sections || [])) {
+      await migrateLegacyContent();
+    }
   } catch (err) {
-    setSaveStatus("error", err.message);
+    // Важно: при ошибке загрузки НЕ включаем редактирование, иначе пустое дерево
+    // могло бы быть записано поверх настоящих данных.
+    console.error(err);
+    setSaveStatus("error", "не удалось загрузить данные: " + err.message);
+    return;
+  }
+
+  treeUnsub = onSnapshot(
+    TREE_REF,
+    (snap) => {
+      tree = snap.exists() ? snap.data().sections || [] : [];
+      booted = true;
+      renderTree();
+
+      const entry = selectedId ? findIn(tree, selectedId) : null;
+      if (!entry) selectedId = null;
+      const mode = !entry ? "none" : isLeaf(entry.node) ? "leaf" : "branch";
+      if (mode !== "leaf" || mode !== editorMode) {
+        renderEditorForSelection(); // сменился режим (тему удалили / в неё добавили подпункт)
+      } else {
+        updateEditorHeader(entry); // то же самое открытое поле — не трогаем текст, пока автор печатает
+      }
+    },
+    (err) => {
+      console.error(err);
+      setSaveStatus("error", err.message);
+    }
+  );
+  setSaveStatus("saved");
+}
+
+// Первая загрузка: в базе пусто — записываем стартовое наполнение (структура + тексты тем).
+async function seedDatabase() {
+  const { structure, contents } = splitTree(structuredClone(SEED_TREE));
+  await writeTopics(contents);
+  await setDoc(TREE_REF, { sections: structure, rev: 1, updatedAt: serverTimestamp() });
+}
+
+// Перенос старого формата (тексты внутри site/tree) в отдельные документы тем.
+// Сначала записываем тексты, и только потом убираем их из дерева — данные не теряются.
+async function migrateLegacyContent() {
+  const snap = await getDoc(TREE_REF);
+  const { contents } = splitTree(snap.data().sections || []);
+  await writeTopics(contents);
+  await runTransaction(db, async (tx) => {
+    const fresh = await tx.get(TREE_REF);
+    const data = fresh.data();
+    if (!hasLegacyContent(data.sections || [])) return;
+    tx.set(TREE_REF, {
+      sections: splitTree(data.sections).structure,
+      rev: (data.rev || 0) + 1,
+      updatedAt: serverTimestamp(),
+    });
+  });
+  console.log("Тексты тем перенесены в отдельные документы:", contents.size);
+}
+
+async function writeTopics(contents) {
+  const entries = Array.from(contents.entries());
+  for (let i = 0; i < entries.length; i += 20) {
+    const batch = writeBatch(db);
+    entries.slice(i, i + 20).forEach(([id, html]) => {
+      batch.set(topicRef(id), {
+        content: html,
+        updatedAt: serverTimestamp(),
+        updatedBy: (auth.currentUser && auth.currentUser.email) || null,
+      });
+    });
+    await batch.commit();
   }
 }
+
+async function deleteTopicDocs(ids) {
+  for (let i = 0; i < ids.length; i += 400) {
+    const batch = writeBatch(db);
+    ids.slice(i, i + 400).forEach((id) => batch.delete(topicRef(id)));
+    await batch.commit();
+  }
+}
+
+// Изменение структуры: транзакция читает СВЕЖЕЕ дерево из базы, применяет к нему fn
+// и записывает обратно. fn может вызываться повторно (при конфликте), поэтому в ней
+// нельзя делать ничего, кроме правки переданного массива. Вернуть false — отменить запись.
+async function mutateTree(fn) {
+  if (!booted) {
+    alert("Данные ещё не загрузились. Подождите секунду и повторите.");
+    return false;
+  }
+  setSaveStatus("saving");
+  try {
+    let result = true;
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(TREE_REF);
+      const data = snap.exists() ? snap.data() : {};
+      const sections = structuredClone(data.sections || []);
+      result = fn(sections);
+      if (result === false) return;
+      tx.set(TREE_REF, { sections, rev: (data.rev || 0) + 1, updatedAt: serverTimestamp() });
+    });
+    setSaveStatus("saved");
+    return result;
+  } catch (err) {
+    console.error(err);
+    setSaveStatus("error", err.message);
+    return false;
+  }
+}
+
+// --- Сохранение текстов тем (с задержкой, чтобы не писать на каждую букву) ---
+
+function queueContent(id, html, has) {
+  pendingContent.set(id, { html, has });
+  setSaveStatus("saving");
+  clearTimeout(flushTimer);
+  flushTimer = setTimeout(flushContent, 900);
+}
+
+// Все записи идут строго по очереди, чтобы более старый текст не обогнал новый.
+function flushContent() {
+  clearTimeout(flushTimer);
+  flushTimer = null;
+  flushChain = flushChain.then(doFlush, doFlush);
+  return flushChain;
+}
+
+async function doFlush() {
+  const items = Array.from(pendingContent.entries());
+  pendingContent.clear();
+  let hadError = false;
+
+  for (const [id, item] of items) {
+    const entry = findIn(tree, id);
+    if (!entry || !isLeaf(entry.node)) continue; // тему уже удалили или превратили в раздел
+
+    if (new Blob([item.html]).size > MAX_TOPIC_BYTES) {
+      setSaveStatus("error", "текст темы слишком большой (максимум ≈ 900 КБ) — сократите его, иначе он не сохранится");
+      hadError = true;
+      continue;
+    }
+
+    try {
+      await setDoc(topicRef(id), {
+        content: item.html,
+        updatedAt: serverTimestamp(),
+        updatedBy: (auth.currentUser && auth.currentUser.email) || null,
+      });
+      // Флаг «есть текст» в структуре меняем только когда он действительно изменился.
+      if (!!entry.node.hasContent !== item.has) {
+        await mutateTree((sections) => {
+          const e = findIn(sections, id);
+          if (!e || !isLeaf(e.node)) return false;
+          if (item.has) e.node.hasContent = true;
+          else delete e.node.hasContent;
+          return true;
+        });
+      }
+    } catch (err) {
+      console.error(err);
+      if (!pendingContent.has(id)) pendingContent.set(id, item); // вернём в очередь
+      setSaveStatus("error", err.message);
+      return;
+    }
+  }
+  if (!hadError && pendingContent.size === 0) setSaveStatus("saved");
+}
+
+saveNowBtn.addEventListener("click", () => flushContent());
 
 function setSaveStatus(state, errMsg) {
   saveStatusEl.classList.remove("saving", "saved", "error");
@@ -161,24 +351,6 @@ function setSaveStatus(state, errMsg) {
 
 // ===================== УТИЛИТЫ ДЛЯ ДЕРЕВА =====================
 
-function findEntry(id, nodes = tree, path = [], parentArr = tree) {
-  for (let i = 0; i < nodes.length; i++) {
-    const node = nodes[i];
-    if (node.id === id) {
-      return { node, index: i, siblings: nodes, path: path.concat([node]) };
-    }
-    if (node.children) {
-      const found = findEntry(id, node.children, path.concat([node]), node.children);
-      if (found) return found;
-    }
-  }
-  return null;
-}
-
-function isLeaf(node) {
-  return !node.children || node.children.length === 0;
-}
-
 const TRANSLIT = {
   а: "a", б: "b", в: "v", г: "g", д: "d", е: "e", ё: "e", ж: "zh", з: "z",
   и: "i", й: "y", к: "k", л: "l", м: "m", н: "n", о: "o", п: "p", р: "r",
@@ -186,7 +358,8 @@ const TRANSLIT = {
   ъ: "", ы: "y", ь: "", э: "e", ю: "yu", я: "ya",
 };
 
-function slugify(title) {
+// Уникальный id внутри переданного дерева (не совпадает с зарезервированными, например "home").
+function slugify(sections, title) {
   const translit = title
     .toLowerCase()
     .split("")
@@ -198,31 +371,33 @@ function slugify(title) {
     .slice(0, 40) || "section";
   let id = base;
   let n = 2;
-  while (findEntry(id)) {
+  while (isReservedId(id) || findIn(sections, id)) {
     id = base + "-" + n;
     n++;
   }
   return id;
 }
 
-function newNode(title) {
-  return { id: slugify(title), title };
+function newNode(sections, title) {
+  return { id: slugify(sections, title), title };
 }
 
 // ===================== РЕДАКТИРОВАНИЕ СТРУКТУРЫ =====================
 
-function addRootSection() {
+async function addRootSection() {
   const title = prompt("Название нового раздела верхнего уровня:");
   if (!title || !title.trim()) return;
-  tree.push(newNode(title.trim()));
-  renderTree();
-  scheduleSave();
+  await mutateTree((sections) => {
+    sections.push(newNode(sections, title.trim()));
+    return true;
+  });
 }
 
-function addChild(parentId) {
-  const entry = findEntry(parentId);
+async function addChild(parentId) {
+  const entry = findIn(tree, parentId);
   if (!entry) return;
-  if (entry.node.content) {
+  const hadContent = !!entry.node.hasContent || pendingContent.has(parentId);
+  if (hadContent) {
     const ok = confirm(
       "У темы «" + entry.node.title + "» уже есть текст. Если добавить в неё подпункт, " +
       "тема станет разделом, а её текст будет удалён. Продолжить?"
@@ -231,40 +406,63 @@ function addChild(parentId) {
   }
   const title = prompt("Название новой темы/подраздела:");
   if (!title || !title.trim()) return;
-  if (!entry.node.children) entry.node.children = [];
-  if (entry.node.content) delete entry.node.content;
-  entry.node.children.push(newNode(title.trim()));
+
   expanded.add(parentId);
-  renderTree();
-  scheduleSave();
+  pendingContent.delete(parentId);
+  const ok = await mutateTree((sections) => {
+    const e = findIn(sections, parentId);
+    if (!e) return false;
+    if (!e.node.children) e.node.children = [];
+    delete e.node.hasContent;
+    e.node.children.push(newNode(sections, title.trim()));
+    return true;
+  });
+  if (ok && hadContent) {
+    try {
+      await deleteTopicDocs([parentId]);
+    } catch (err) {
+      console.error(err);
+    }
+  }
 }
 
-function renameNode(id) {
-  const entry = findEntry(id);
+async function renameNode(id) {
+  const entry = findIn(tree, id);
   if (!entry) return;
   const title = prompt("Новое название:", entry.node.title);
   if (!title || !title.trim()) return;
-  entry.node.title = title.trim();
-  renderTree();
-  renderEditorForSelection();
-  scheduleSave();
+  await mutateTree((sections) => {
+    const e = findIn(sections, id);
+    if (!e) return false;
+    e.node.title = title.trim();
+    return true;
+  });
 }
 
-function deleteNode(id) {
-  const entry = findEntry(id);
+async function deleteNode(id) {
+  const entry = findIn(tree, id);
   if (!entry) return;
   const count = isLeaf(entry.node) ? 1 : countDescendantLeaves(entry.node);
   const msg = isLeaf(entry.node)
     ? 'Удалить тему «' + entry.node.title + '»?'
     : 'Удалить раздел «' + entry.node.title + '» со всеми подпунктами (' + count + ')?';
   if (!confirm(msg)) return;
-  entry.siblings.splice(entry.index, 1);
-  if (selectedId === id) {
-    selectedId = null;
-    renderEditorForSelection();
+
+  const removedIds = collectIds(entry.node);
+  removedIds.forEach((rid) => pendingContent.delete(rid));
+  const ok = await mutateTree((sections) => {
+    const e = findIn(sections, id);
+    if (!e) return false;
+    e.siblings.splice(e.index, 1);
+    return true;
+  });
+  if (ok) {
+    try {
+      await deleteTopicDocs(removedIds); // убираем тексты удалённых тем, чтобы не копился мусор
+    } catch (err) {
+      console.error(err);
+    }
   }
-  renderTree();
-  scheduleSave();
 }
 
 function countDescendantLeaves(node) {
@@ -272,15 +470,16 @@ function countDescendantLeaves(node) {
   return node.children.reduce((s, c) => s + countDescendantLeaves(c), 0);
 }
 
-function moveNode(id, direction) {
-  const entry = findEntry(id);
-  if (!entry) return;
-  const newIndex = entry.index + direction;
-  if (newIndex < 0 || newIndex >= entry.siblings.length) return;
-  const [item] = entry.siblings.splice(entry.index, 1);
-  entry.siblings.splice(newIndex, 0, item);
-  renderTree();
-  scheduleSave();
+async function moveNode(id, direction) {
+  await mutateTree((sections) => {
+    const e = findIn(sections, id);
+    if (!e) return false;
+    const newIndex = e.index + direction;
+    if (newIndex < 0 || newIndex >= e.siblings.length) return false;
+    const [item] = e.siblings.splice(e.index, 1);
+    e.siblings.splice(newIndex, 0, item);
+    return true;
+  });
 }
 
 function selectNode(id) {
@@ -354,8 +553,8 @@ function renderTreeNode(node, depth, siblings, idx) {
   if (!hasChildren) {
     const badge = document.createElement("span");
     badge.className = "tree-badge-mini";
-    badge.textContent = node.content ? "есть текст" : "пусто";
-    badge.style.background = node.content ? "rgba(31,111,92,0.15)" : "rgba(196,87,42,0.15)";
+    badge.textContent = node.hasContent ? "есть текст" : "пусто";
+    badge.style.background = node.hasContent ? "rgba(31,111,92,0.15)" : "rgba(196,87,42,0.15)";
     row.appendChild(badge);
   }
 
@@ -482,13 +681,15 @@ function ensureQuill() {
   quill.root.classList.add("rich-content");
 
   quill.on("text-change", (delta, oldDelta, source) => {
-    if (source === "silent") return;
-    const entry = findEntry(selectedId);
-    if (!entry) return;
-    entry.node.content = quill.root.innerHTML;
-    scheduleSave();
+    if (source === "silent" || !selectedId) return;
+    queueContent(selectedId, quill.root.innerHTML, editorHasContent());
   });
   return quill;
+}
+
+// Есть ли в редакторе что-то кроме пустого абзаца (текст или картинка).
+function editorHasContent() {
+  return quill.getText().trim().length > 0 || !!quill.root.querySelector("img");
 }
 
 // Чистим HTML перед загрузкой в редактор: в базе мог оказаться «грязный» код,
@@ -501,15 +702,15 @@ function cleanForEditor(html) {
 function handleImageUpload() {
   const input = document.createElement("input");
   input.setAttribute("type", "file");
-  input.setAttribute("accept", "image/*");
+  input.setAttribute("accept", ALLOWED_IMAGE_TYPES.join(","));
   input.click();
 
   input.onchange = async () => {
     const file = input.files && input.files[0];
     if (!file) return;
 
-    if (!file.type.startsWith("image/")) {
-      alert("Можно загружать только файлы изображений.");
+    if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
+      alert("Можно загружать изображения форматов JPEG, PNG, WebP и GIF.");
       return;
     }
     if (file.size > MAX_IMAGE_MB * 1024 * 1024) {
@@ -517,10 +718,11 @@ function handleImageUpload() {
       return;
     }
 
-    // Запоминаем место вставки заранее. Сам редактор НЕ отключаем
+    // Запоминаем тему и место вставки заранее. Сам редактор НЕ отключаем
     // через quill.enable(false) — это мешает модулю blotFormatter
     // корректно вставить картинку. От кликов во время загрузки
     // защищает полупрозрачный оверлей поверх редактора (см. CSS).
+    const topicId = selectedId;
     const range = quill.getSelection(true) || { index: quill.getLength() };
     uploadOverlay.hidden = false;
 
@@ -531,16 +733,16 @@ function handleImageUpload() {
       await uploadBytes(fileRef, file);
       const url = await getDownloadURL(fileRef);
 
+      if (selectedId !== topicId) {
+        alert("Пока шла загрузка, вы перешли на другую тему — картинка не вставлена.");
+        return;
+      }
       quill.insertEmbed(range.index, "image", url, "user");
       quill.setSelection(range.index + 1, 0, "user");
 
       // insertEmbed иногда не поднимает text-change синхронно в связке
       // с blotFormatter — досохраняем содержимое явно, на всякий случай.
-      const entry = findEntry(selectedId);
-      if (entry) {
-        entry.node.content = quill.root.innerHTML;
-        scheduleSave();
-      }
+      queueContent(topicId, quill.root.innerHTML, true);
     } catch (err) {
       console.error("Ошибка загрузки изображения:", err);
       alert("Не удалось загрузить изображение: " + err.message);
@@ -551,16 +753,27 @@ function handleImageUpload() {
   };
 }
 
-function renderEditorForSelection() {
-  const entry = selectedId ? findEntry(selectedId) : null;
+function updateEditorHeader(entry) {
+  const crumbs = entry.path.slice(0, -1).map((n) => escapeHtml(n.title)).join(" &rsaquo; ");
+  editorBreadcrumb.innerHTML = crumbs || "&nbsp;";
+  editorTitle.textContent = entry.node.title;
+}
+
+async function renderEditorForSelection() {
+  const token = ++openToken;
+  const entry = selectedId ? findIn(tree, selectedId) : null;
 
   if (!entry) {
+    editorMode = "none";
+    editorEmpty.querySelector("div:last-child").textContent =
+      "Выберите тему слева, чтобы написать или отредактировать текст. Темой может быть только раздел без вложенных подпунктов.";
     editorEmpty.hidden = false;
     editorPanel.hidden = true;
     return;
   }
 
   if (!isLeaf(entry.node)) {
+    editorMode = "branch";
     editorEmpty.hidden = false;
     editorEmpty.querySelector("div:last-child").innerHTML =
       "У раздела «" + escapeHtml(entry.node.title) + "» есть подпункты, поэтому текст на сайте не показывается. " +
@@ -569,18 +782,38 @@ function renderEditorForSelection() {
     return;
   }
 
+  editorMode = "leaf";
   editorEmpty.hidden = true;
   editorPanel.hidden = false;
-
-  const crumbs = entry.path.slice(0, -1).map((n) => escapeHtml(n.title)).join(" &rsaquo; ");
-  editorBreadcrumb.innerHTML = crumbs || "&nbsp;";
-  editorTitle.textContent = entry.node.title;
+  updateEditorHeader(entry);
 
   const q = ensureQuill();
+  const id = entry.node.id;
+
+  // Пока текст загружается, редактор заблокирован — иначе набранное
+  // в это время могло бы перезаписать настоящий текст пустотой.
+  q.enable(false);
+  let html = "";
+  const pending = pendingContent.get(id);
+  if (pending) {
+    html = pending.html;
+  } else if (entry.node.hasContent) {
+    try {
+      const snap = await getDoc(topicRef(id));
+      html = snap.exists() ? snap.data().content || "" : "";
+    } catch (err) {
+      console.error(err);
+      setSaveStatus("error", "не удалось загрузить текст темы: " + err.message);
+      return; // редактор остаётся заблокированным
+    }
+  }
+  if (token !== openToken) return; // за это время выбрали другую тему
+
   // Подставляем текст и сразу «тихо» синхронизируем модель редактора,
   // чтобы простой выбор темы не запускал сохранение.
-  q.root.innerHTML = cleanForEditor(entry.node.content);
+  q.root.innerHTML = cleanForEditor(html);
   q.update("silent");
+  q.enable(true);
 }
 
 function escapeHtml(str) {
@@ -606,8 +839,8 @@ menuToggle.addEventListener("click", () => {
 backdrop.addEventListener("click", closeMobileSidebar);
 
 window.addEventListener("beforeunload", (e) => {
-  if (saveTimer) {
-    // Есть несохранённые изменения, ожидающие debounce — предупреждаем.
+  if (flushTimer || pendingContent.size > 0) {
+    // Есть несохранённые изменения, ожидающие отправки, — предупреждаем.
     e.preventDefault();
     e.returnValue = "";
   }

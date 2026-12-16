@@ -4,7 +4,8 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { getFirestore, doc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
-import { sanitizeRichText } from "./sanitize.js?v=3";
+import { sanitizeRichText } from "./sanitize.js?v=4";
+import { topicDocId } from "./tree-utils.js?v=4";
 
 const app = initializeApp(firebaseConfig);
 const db = getFirestore(app);
@@ -24,6 +25,20 @@ const SITE_TITLE_FALLBACK = "Гистология, цитология и эмб�
   let index = new Map();
   let loaded = false;
 
+  // Текст темы лежит в отдельном документе site/topic-<id>. Подписываемся только
+  // на ту тему, которая сейчас открыта, и отписываемся при уходе с неё.
+  let topicUnsub = null;
+  let topicSubId = null;
+  const topicCache = new Map(); // id -> последний полученный html (для мгновенной отрисовки)
+
+  function stopTopicSub() {
+    if (topicUnsub) topicUnsub();
+    topicUnsub = null;
+    topicSubId = null;
+  }
+
+  document.getElementById("year").textContent = new Date().getFullYear();
+
   function rebuildIndex() {
     index = new Map();
     function walk(nodes, path) {
@@ -40,8 +55,12 @@ const SITE_TITLE_FALLBACK = "Гистология, цитология и эмб�
     return !node.children || node.children.length === 0;
   }
 
+  function nodeHasContent(node) {
+    return !!(node.hasContent || node.content);
+  }
+
   function countLeaves(node) {
-    if (isLeaf(node)) return node.content ? 1 : 0;
+    if (isLeaf(node)) return nodeHasContent(node) ? 1 : 0;
     return node.children.reduce((sum, c) => sum + countLeaves(c), 0);
   }
   function countTotal(node) {
@@ -194,7 +213,7 @@ const SITE_TITLE_FALLBACK = "Гистология, цитология и эмб�
       "<h2>" + escapeHtml(SITE_TITLE_FALLBACK) + "</h2>" +
       "<p>Учебный материал по цитологии, общей гистологии и эмбриологии для студентов медицинских специальностей. Выберите раздел в меню слева или воспользуйтесь поиском.</p>" +
       '<div class="stats-row">' +
-      '<div class="stat"><b>' + SITE.length + "</b>Больших раздела</div>" +
+      '<div class="stat"><b>' + SITE.length + "</b>Разделов</div>" +
       '<div class="stat"><b>' + totalLeaves + "</b>Тем всего</div>" +
       '<div class="stat"><b>' + doneLeaves + "</b>Тем заполнено</div>" +
       "</div></div>";
@@ -232,26 +251,76 @@ const SITE_TITLE_FALLBACK = "Гистология, цитология и эмб�
     contentEl.innerHTML = html;
   }
 
+  const PLACEHOLDER_SOON = '<div class="placeholder-card">' +
+    '<div class="icon">&#128214;</div>' +
+    "<div><b>Материал по этой теме пока готовится.</b><br>" +
+    "Загляните позже — раздел уже есть в структуре сайта и будет дополнен текстом.</div>" +
+    "</div>";
+
+  function richContentHtml(html) {
+    const clean = sanitizeContent(html);
+    if (clean === null) {
+      return '<div class="placeholder-card"><div class="icon">&#9888;</div>' +
+        "<div><b>Не удалось загрузить модуль безопасности.</b><br>Обновите страницу.</div></div>";
+    }
+    return '<div class="card rich-content">' + clean + "</div>";
+  }
+
+  function fillTopicBody(html) {
+    const body = document.getElementById("topic-body");
+    if (!body) return;
+    body.innerHTML = html ? richContentHtml(html) : PLACEHOLDER_SOON;
+  }
+
   function renderLeaf(entry) {
     const node = entry.node;
     let html = renderBreadcrumb(entry.path.slice(0, -1));
     html += '<div class="article"><h2>' + escapeHtml(node.title) + "</h2>";
+
+    // Старый формат: текст прямо в дереве (до переноса админкой в отдельные документы).
     if (node.content) {
-      const clean = sanitizeContent(node.content);
-      if (clean === null) {
-        html += '<div class="placeholder-card"><div class="icon">&#9888;</div>' +
-          "<div><b>Не удалось загрузить модуль безопасности.</b><br>Обновите страницу.</div></div>";
-      } else {
-        html += '<div class="card rich-content">' + clean + "</div>";
-      }
-    } else {
-      html += '<div class="placeholder-card">' +
-        '<div class="icon">&#128214;</div>' +
-        "<div><b>Материал по этой теме пока готовится.</b><br>" +
-        "Загляните позже — раздел уже есть в структуре сайта и будет дополнен текстом.</div>" +
-        "</div>";
+      stopTopicSub();
+      html += richContentHtml(node.content) + "</div>";
+      contentEl.innerHTML = html;
+      return;
     }
+
+    if (!node.hasContent) {
+      stopTopicSub();
+      html += PLACEHOLDER_SOON + "</div>";
+      contentEl.innerHTML = html;
+      return;
+    }
+
+    // Новый формат: текст в документе site/topic-<id>.
+    const id = node.id;
+    html += '<div id="topic-body">' +
+      (topicCache.has(id)
+        ? ""
+        : '<div class="placeholder-card"><div class="icon">&#8987;</div><div>Загружаем текст…</div></div>') +
+      "</div></div>";
     contentEl.innerHTML = html;
+    if (topicCache.has(id)) fillTopicBody(topicCache.get(id));
+
+    if (topicSubId !== id) {
+      stopTopicSub();
+      topicSubId = id;
+      topicUnsub = onSnapshot(
+        doc(db, "site", topicDocId(id)),
+        (snap) => {
+          const text = snap.exists() ? snap.data().content || "" : "";
+          topicCache.set(id, text);
+          if (topicSubId === id) fillTopicBody(text);
+        },
+        (err) => {
+          const body = document.getElementById("topic-body");
+          if (topicSubId === id && body) {
+            body.innerHTML = '<div class="placeholder-card"><div class="icon">&#9888;</div>' +
+              "<div><b>Не удалось загрузить текст темы.</b><br>" + escapeHtml(err.message) + "</div></div>";
+          }
+        }
+      );
+    }
   }
 
   function render404() {
@@ -270,6 +339,7 @@ const SITE_TITLE_FALLBACK = "Гистология, цитология и эмб�
   function route() {
     const id = location.hash.replace(/^#/, "") || "home";
     if (id === "home") {
+      stopTopicSub();
       renderHome();
       setActiveNav(null);
       return;
@@ -277,12 +347,14 @@ const SITE_TITLE_FALLBACK = "Гистология, цитология и эмб�
     if (!loaded) return;
     const entry = index.get(id);
     if (!entry) {
+      stopTopicSub();
       render404();
       return;
     }
     if (isLeaf(entry.node)) {
       renderLeaf(entry);
     } else {
+      stopTopicSub();
       renderBranch(entry);
     }
     setActiveNav(id);

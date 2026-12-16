@@ -2,7 +2,8 @@
 // и в админке (admin.js), чтобы они вели себя одинаково.
 //
 // 1) убирает опасное (скрипты, onerror=..., javascript: и т.п.);
-// 2) у картинок удаляет старые инлайн-стили выравнивания (float/display/margin),
+// 2) добавляет rel="noopener noreferrer" ссылкам с target;
+// 3) у картинок удаляет старые инлайн-стили выравнивания (float/display/margin),
 //    которые остались от прежней версии редактора и перебивали бы выравнивание
 //    по атрибуту data-align (оно задаётся в styles.css).
 
@@ -12,6 +13,10 @@ function ensureHook() {
   if (hookAdded || !window.DOMPurify) return;
   hookAdded = true;
   window.DOMPurify.addHook("afterSanitizeAttributes", (node) => {
+    // Ссылки, открывающиеся в новой вкладке, не должны получать доступ к window.opener.
+    if (node.tagName === "A" && node.hasAttribute("target")) {
+      node.setAttribute("rel", "noopener noreferrer");
+    }
     if (node.tagName === "IMG" && node.hasAttribute("style")) {
       ["float", "display", "margin", "margin-top", "margin-right", "margin-bottom", "margin-left"]
         .forEach((prop) => node.style.removeProperty(prop));

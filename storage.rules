@@ -3,18 +3,26 @@ rules_version = '2';
 // Правила доступа к загруженным файлам (фото препаратов и т.п.).
 //
 // Как применить: Firebase Console → Build → Storage → вкладка Rules →
-// вставить этот текст целиком вместо того, что там есть → Publish.
+// вставить этот текст целиком вместо того, что там есть → Publish
+// (или командой `firebase deploy --only storage`).
 //
 // Логика: читать картинки может кто угодно (иначе они не откроются на
-// публичном сайте), а загружать — только вошедший автор, и только
-// файлы-изображения размером до 10 МБ.
+// публичном сайте), а загружать — только автор (документ admins/<uid>
+// в Firestore, см. firestore.rules), и только JPEG/PNG/WebP/GIF до 10 МБ.
+// SVG намеренно не разрешён: внутри него может быть скрипт.
 service firebase.storage {
   match /b/{bucket}/o {
+
+    function isAdmin() {
+      return request.auth != null
+        && firestore.exists(/databases/(default)/documents/admins/$(request.auth.uid));
+    }
+
     match /images/{allPaths=**} {
       allow read: if true;
-      allow write: if request.auth != null
+      allow write: if isAdmin()
                    && request.resource.size < 10 * 1024 * 1024
-                   && request.resource.contentType.matches('image/.*');
+                   && request.resource.contentType.matches('image/(jpeg|png|webp|gif)');
     }
   }
 }
