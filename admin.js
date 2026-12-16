@@ -33,6 +33,7 @@ import {
 import { firebaseConfig } from "./firebase-config.js";
 import { SEED_TREE } from "./seed-data.js";
 import { sanitizeRichText } from "./sanitize.js?v=4";
+import { insertParagraph, moveBlock } from "./editor-tools.js?v=5";
 import {
   findIn,
   collectIds,
@@ -54,7 +55,7 @@ const MAX_IMAGE_MB = 8;
 const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
 // Документ Firestore не может быть больше 1 МБ — оставляем запас.
 const MAX_TOPIC_BYTES = 900 * 1024;
-const BUILD = "4"; // версия админки: показывается в шапке, чтобы было видно, что загрузилась свежая
+const BUILD = "5"; // версия админки: показывается в шапке, чтобы было видно, что загрузилась свежая
 
 // --- DOM ---
 const loginScreen = document.getElementById("login-screen");
@@ -617,6 +618,10 @@ function registerQuillFormats() {
   SizeStyle.whitelist = FONT_SIZES;
   Quill.register(SizeStyle, true);
 
+  // 1б) Выравнивание абзацев (по левому краю / центру / правому / по ширине):
+  // инлайн-стиль text-align, как и размер шрифта.
+  Quill.register(Quill.import("attributors/style/align"), true);
+
   // 2) Картинка, у которой выравнивание (data-align) — полноценный формат
   // редактора, как ширина и высота. Без этого Quill «не замечал» смену
   // выравнивания: изменение не вызывало сохранение и терялось.
@@ -657,11 +662,14 @@ function ensureQuill() {
   }
 
   const modules = {
+    // userOnly: в историю отмены попадают только правки автора, а не загрузка темы в редактор.
+    history: { delay: 800, maxStack: 200, userOnly: true },
     toolbar: {
       container: [
         [{ header: [2, 3, false] }],
         [{ size: FONT_SIZES }],
         ["bold", "italic", "underline"],
+        [{ align: [] }],
         [{ list: "ordered" }, { list: "bullet" }],
         ["blockquote"],
         ["link", "image"],
@@ -677,6 +685,7 @@ function ensureQuill() {
   }
 
   quill = new Quill("#quill-editor", { theme: "snow", modules });
+  setupEditorTools(quill);
   // Те же стили, что и у текста на публичном сайте (см. .rich-content в styles.css).
   quill.root.classList.add("rich-content");
 
@@ -753,6 +762,31 @@ function handleImageUpload() {
   };
 }
 
+// Панель кнопок над редактором + горячие клавиши Alt+↑ / Alt+↓.
+function setupEditorTools(q) {
+  const actions = {
+    undo: () => q.history.undo(),
+    redo: () => q.history.redo(),
+    "para-start": () => insertParagraph(q, "start"),
+    "para-above": () => insertParagraph(q, "above"),
+    "para-below": () => insertParagraph(q, "below"),
+    "para-end": () => insertParagraph(q, "end"),
+    "move-up": () => moveBlock(q, -1),
+    "move-down": () => moveBlock(q, 1),
+  };
+  document.querySelectorAll("#editor-tools [data-tool]").forEach((btn) => {
+    // mousedown не отдаёт фокус кнопке — иначе пропадёт положение курсора в тексте.
+    btn.addEventListener("mousedown", (e) => e.preventDefault());
+    btn.addEventListener("click", () => {
+      if (!q.isEnabled()) return; // пока текст темы грузится, править нельзя
+      actions[btn.dataset.tool]();
+    });
+  });
+  // В Quill 1.x клавиши задаются кодами (38 — ↑, 40 — ↓); имён вроде "ArrowUp" он не знает.
+  q.keyboard.addBinding({ key: 38, altKey: true }, () => { moveBlock(q, -1); return false; });
+  q.keyboard.addBinding({ key: 40, altKey: true }, () => { moveBlock(q, 1); return false; });
+}
+
 function updateEditorHeader(entry) {
   const crumbs = entry.path.slice(0, -1).map((n) => escapeHtml(n.title)).join(" &rsaquo; ");
   editorBreadcrumb.innerHTML = crumbs || "&nbsp;";
@@ -813,6 +847,7 @@ async function renderEditorForSelection() {
   // чтобы простой выбор темы не запускал сохранение.
   q.root.innerHTML = cleanForEditor(html);
   q.update("silent");
+  q.history.clear(); // Ctrl+Z не должен возвращать текст предыдущей темы
   q.enable(true);
 }
 

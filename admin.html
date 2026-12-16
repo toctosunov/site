@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Админ-панель — Гистология, цитология и эмбриология</title>
   <link rel="stylesheet" href="styles.css?v=4" />
-  <link rel="stylesheet" href="admin.css?v=4" />
+  <link rel="stylesheet" href="admin.css?v=5" />
   <link href="https://cdnjs.cloudflare.com/ajax/libs/quill/1.3.7/quill.snow.min.css" rel="stylesheet" />
 </head>
 <body>
@@ -61,11 +61,25 @@
               <h2 id="editor-title" class="editor-title"></h2>
             </div>
             <div class="editor-hint">
+              Абзац можно вставить в любое место кнопками «¶» (даже перед списком или
+              картинкой в начале), а блок — переставить кнопками «▲ ▼» или Alt+↑ / Alt+↓.
               Чтобы изменить размер картинки или выровнять её по центру/справа —
-              кликните по картинке в тексте, появятся маркеры и панелька выравнивания.
+              кликните по картинке в тексте.
             </div>
           </div>
           <div id="quill-editor-wrap">
+            <div id="editor-tools" class="editor-tools" role="toolbar" aria-label="Работа с блоками текста">
+              <button type="button" data-tool="undo" title="Отменить последнее действие (Ctrl+Z)">↶ Отменить</button>
+              <button type="button" data-tool="redo" title="Вернуть отменённое (Ctrl+Shift+Z)">↷ Вернуть</button>
+              <span class="tools-sep"></span>
+              <button type="button" data-tool="para-start" title="Пустой абзац в самом начале текста — даже если там список, цитата или картинка">¶ В начало</button>
+              <button type="button" data-tool="para-above" title="Пустой абзац над блоком, где стоит курсор">¶↑ Выше</button>
+              <button type="button" data-tool="para-below" title="Пустой абзац под блоком, где стоит курсор">¶↓ Ниже</button>
+              <button type="button" data-tool="para-end" title="Пустой абзац в самом конце текста">¶ В конец</button>
+              <span class="tools-sep"></span>
+              <button type="button" data-tool="move-up" title="Переместить блок с курсором выше (Alt+↑)">▲ Блок выше</button>
+              <button type="button" data-tool="move-down" title="Переместить блок с курсором ниже (Alt+↓)">▼ Блок ниже</button>
+            </div>
             <div id="quill-editor"></div>
             <div id="upload-overlay" class="upload-overlay" hidden>
               <div class="upload-spinner"></div>
@@ -80,6 +94,6 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/quill/1.3.7/quill.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/quill-blot-formatter@1.0.5/dist/quill-blot-formatter.min.js"></script>
   <script src="vendor/purify.min.js?v=4"></script>
-  <script type="module" src="admin.js?v=4"></script>
+  <script type="module" src="admin.js?v=5"></script>
 </body>
 </html>
