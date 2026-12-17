@@ -33,7 +33,7 @@ import {
 import { firebaseConfig } from "./firebase-config.js";
 import { SEED_TREE } from "./seed-data.js";
 import { sanitizeRichText } from "./sanitize.js?v=4";
-import { insertParagraph, moveBlock } from "./editor-tools.js?v=5";
+import { insertParagraph, moveBlock, normalizeForEditor } from "./editor-tools.js?v=6";
 import {
   findIn,
   collectIds,
@@ -55,7 +55,7 @@ const MAX_IMAGE_MB = 8;
 const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
 // Документ Firestore не может быть больше 1 МБ — оставляем запас.
 const MAX_TOPIC_BYTES = 900 * 1024;
-const BUILD = "5"; // версия админки: показывается в шапке, чтобы было видно, что загрузилась свежая
+const BUILD = "6"; // версия админки: показывается в шапке, чтобы было видно, что загрузилась свежая
 
 // --- DOM ---
 const loginScreen = document.getElementById("login-screen");
@@ -487,6 +487,9 @@ function selectNode(id) {
   selectedId = id;
   renderTree();
   renderEditorForSelection();
+  // На телефоне после выбора темы закрываем выдвижное меню, чтобы сразу был виден редактор.
+  const entry = findIn(tree, id);
+  if (entry && isLeaf(entry.node)) closeMobileSidebar();
 }
 
 // ===================== РЕНДЕР ДЕРЕВА =====================
@@ -622,6 +625,24 @@ function registerQuillFormats() {
   // инлайн-стиль text-align, как и размер шрифта.
   Quill.register(Quill.import("attributors/style/align"), true);
 
+  // 1в) «Красная строка» — отступ первой строки абзаца (text-indent).
+  // Работает на нескольких абзацах сразу: выделите их (или Ctrl+A) и нажмите кнопку.
+  const Parchment = Quill.import("parchment");
+  const TextIndent = new Parchment.Attributor.Style("textIndent", "text-indent", {
+    scope: Parchment.Scope.BLOCK,
+    whitelist: ["1.5em"],
+  });
+  Quill.register({ "formats/textIndent": TextIndent }, true);
+
+  // 1г) Блок «Клинический пример» (рамка с оранжевой полосой, как .clinical-note на сайте).
+  // Раньше он существовал только в коде, а Quill такие блоки не знает и удалял.
+  const BlockBlot = Quill.import("blots/block");
+  class ClinicalNote extends BlockBlot {}
+  ClinicalNote.blotName = "clinical";
+  ClinicalNote.tagName = "div";
+  ClinicalNote.className = "clinical-note";
+  Quill.register(ClinicalNote, true);
+
   // 2) Картинка, у которой выравнивание (data-align) — полноценный формат
   // редактора, как ширина и высота. Без этого Quill «не замечал» смену
   // выравнивания: изменение не вызывало сохранение и терялось.
@@ -661,22 +682,24 @@ function ensureQuill() {
     blotFormatterRegistered = true;
   }
 
+  // Панель инструментов описана в admin.html (#editor-toolbar), чтобы все кнопки
+  // были в ОДНОЙ панели и сгруппированы по смыслу. Кнопки с обычными форматами
+  // (жирный, список, красная строка, клинический блок…) Quill подключает сам,
+  // для остальных здесь заданы обработчики.
+  const guard = (fn) => function (...args) { if (this.quill.isEnabled()) fn(this.quill, ...args); };
   const modules = {
     // userOnly: в историю отмены попадают только правки автора, а не загрузка темы в редактор.
     history: { delay: 800, maxStack: 200, userOnly: true },
     toolbar: {
-      container: [
-        [{ header: [2, 3, false] }],
-        [{ size: FONT_SIZES }],
-        ["bold", "italic", "underline"],
-        [{ align: [] }],
-        [{ list: "ordered" }, { list: "bullet" }],
-        ["blockquote"],
-        ["link", "image"],
-        ["clean"],
-      ],
+      container: "#editor-toolbar",
       handlers: {
         image: handleImageUpload,
+        undo: guard((q) => q.history.undo()),
+        redo: guard((q) => q.history.redo()),
+        moveUp: guard((q) => moveBlock(q, -1)),
+        moveDown: guard((q) => moveBlock(q, 1)),
+        paraAbove: guard((q) => insertParagraph(q, "above")),
+        paraBelow: guard((q) => insertParagraph(q, "below")),
       },
     },
   };
@@ -685,7 +708,7 @@ function ensureQuill() {
   }
 
   quill = new Quill("#quill-editor", { theme: "snow", modules });
-  setupEditorTools(quill);
+  setupKeyboardShortcuts(quill);
   // Те же стили, что и у текста на публичном сайте (см. .rich-content в styles.css).
   quill.root.classList.add("rich-content");
 
@@ -705,7 +728,7 @@ function editorHasContent() {
 // а админка работает под вашим входом.
 function cleanForEditor(html) {
   if (!html) return "";
-  return sanitizeRichText(html) || "";
+  return normalizeForEditor(sanitizeRichText(html) || "");
 }
 
 function handleImageUpload() {
@@ -762,26 +785,8 @@ function handleImageUpload() {
   };
 }
 
-// Панель кнопок над редактором + горячие клавиши Alt+↑ / Alt+↓.
-function setupEditorTools(q) {
-  const actions = {
-    undo: () => q.history.undo(),
-    redo: () => q.history.redo(),
-    "para-start": () => insertParagraph(q, "start"),
-    "para-above": () => insertParagraph(q, "above"),
-    "para-below": () => insertParagraph(q, "below"),
-    "para-end": () => insertParagraph(q, "end"),
-    "move-up": () => moveBlock(q, -1),
-    "move-down": () => moveBlock(q, 1),
-  };
-  document.querySelectorAll("#editor-tools [data-tool]").forEach((btn) => {
-    // mousedown не отдаёт фокус кнопке — иначе пропадёт положение курсора в тексте.
-    btn.addEventListener("mousedown", (e) => e.preventDefault());
-    btn.addEventListener("click", () => {
-      if (!q.isEnabled()) return; // пока текст темы грузится, править нельзя
-      actions[btn.dataset.tool]();
-    });
-  });
+// Горячие клавиши: Alt+↑ / Alt+↓ — переставить блок с курсором.
+function setupKeyboardShortcuts(q) {
   // В Quill 1.x клавиши задаются кодами (38 — ↑, 40 — ↓); имён вроде "ArrowUp" он не знает.
   q.keyboard.addBinding({ key: 38, altKey: true }, () => { moveBlock(q, -1); return false; });
   q.keyboard.addBinding({ key: 40, altKey: true }, () => { moveBlock(q, 1); return false; });

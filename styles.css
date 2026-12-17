@@ -364,6 +364,22 @@ a { color: var(--color-primary); }
   background: #2a2019;
 }
 
+/* Редактор хранит каждый абзац рамки отдельной строкой (<div class="clinical-note">),
+   поэтому подряд идущие строки сливаются в одну рамку. Старые блоки (один div
+   с <br><br> внутри) выглядят по-прежнему. */
+.clinical-note + .clinical-note {
+  margin-top: 0;
+  padding-top: 0.7em;
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+.clinical-note:has(+ .clinical-note) {
+  margin-bottom: 0;
+  padding-bottom: 0;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
 .topic-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
@@ -477,3 +493,30 @@ footer.site-footer {
   color: var(--color-text-muted);
   padding: 20px;
 }
+
+/* Вложенные списки и отступы, которые делает редактор (Quill хранит их плоско,
+   классами ql-indent-N). Только для публичной части: в самом редакторе эти отступы
+   рисует Quill. */
+.article .rich-content li.ql-indent-1 { margin-left: 1.5em; }
+.article .rich-content li.ql-indent-2 { margin-left: 3em; }
+.article .rich-content li.ql-indent-3 { margin-left: 4.5em; }
+.article .rich-content li.ql-indent-4 { margin-left: 6em; }
+.article .rich-content li.ql-indent-5 { margin-left: 7.5em; }
+.article .rich-content li.ql-indent-6 { margin-left: 9em; }
+.article .rich-content li.ql-indent-7 { margin-left: 10.5em; }
+.article .rich-content li.ql-indent-8 { margin-left: 12em; }
+.article .rich-content ul li.ql-indent-1,
+.article .rich-content ul li.ql-indent-4,
+.article .rich-content ul li.ql-indent-7 { list-style-type: circle; }
+.article .rich-content ul li.ql-indent-2,
+.article .rich-content ul li.ql-indent-5,
+.article .rich-content ul li.ql-indent-8 { list-style-type: square; }
+.article .rich-content ol li.ql-indent-1,
+.article .rich-content ol li.ql-indent-4,
+.article .rich-content ol li.ql-indent-7 { list-style-type: lower-alpha; }
+.article .rich-content ol li.ql-indent-2,
+.article .rich-content ol li.ql-indent-5,
+.article .rich-content ol li.ql-indent-8 { list-style-type: lower-roman; }
+.article .rich-content p.ql-indent-1 { padding-left: 3em; }
+.article .rich-content p.ql-indent-2 { padding-left: 6em; }
+.article .rich-content p.ql-indent-3 { padding-left: 9em; }

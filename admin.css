@@ -373,32 +373,78 @@ body { background: var(--color-bg); }
 .ql-editor.rich-content h2 { margin: 1em 0 0.5em; }
 .ql-editor.rich-content h3 { margin: 1em 0 0.5em; }
 
-/* --- Панель работы с блоками текста (над тулбаром Quill) --- */
-.editor-tools {
+/* Атрибут hidden должен скрывать элемент всегда: иначе стили вроде display:flex
+   его перебивают (из-за этого сообщение «Выберите тему» висело над редактором). */
+[hidden] { display: none !important; }
+
+/* --- Единая панель инструментов редактора --- */
+.editor-help {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--color-text-muted);
+}
+.editor-help summary { cursor: pointer; display: inline-block; padding: 2px 0; }
+.editor-help ul { margin: 6px 0 0; padding: 10px 14px 10px 30px; background: var(--color-primary-soft); border-radius: 8px; }
+.editor-help li { margin: 3px 0; }
+
+.ql-toolbar.ql-snow.editor-toolbar {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
   align-items: center;
+  gap: 4px 10px;
   padding: 8px 10px;
   margin-top: 10px;
-  border: 1px solid var(--color-border);
-  border-bottom: 0;
-  border-radius: 10px 10px 0 0;
-  background: var(--color-surface);
 }
-.editor-tools button {
-  border: 1px solid var(--color-border);
-  background: var(--color-bg);
+.editor-toolbar .tb-group { display: inline-flex; align-items: center; gap: 2px; }
+.editor-toolbar .tb-sep { width: 1px; align-self: stretch; background: var(--color-border); margin: 2px 2px; }
+.editor-toolbar .tb-label { font-size: 12px; color: var(--color-text-muted); margin-right: 4px; }
+.editor-toolbar .tb-group + .tb-group { padding-left: 10px; border-left: 1px solid var(--color-border); }
+.editor-toolbar .tb-sep + .tb-group { border-left: 0; padding-left: 0; }
+
+.ql-snow.editor-toolbar button {
+  width: 32px;
+  height: 32px;
+  padding: 6px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.ql-snow.editor-toolbar button:hover { background: var(--color-primary-soft); }
+.ql-snow.editor-toolbar button.ql-active { background: var(--color-primary-soft); outline: 1px solid var(--color-primary); }
+.ql-snow.editor-toolbar button.tb-text {
+  width: auto;
+  min-width: 32px;
+  padding: 0 9px;
+  font-size: 14px;
+  font-weight: 600;
   color: var(--color-text);
-  padding: 6px 10px;
-  border-radius: 8px;
-  font-size: 13px;
-  cursor: pointer;
 }
-.editor-tools button:hover { border-color: var(--color-primary); color: var(--color-primary); }
-.editor-tools button:disabled { opacity: 0.5; cursor: default; }
-.tools-sep { width: 1px; align-self: stretch; background: var(--color-border); margin: 0 4px; }
+.ql-snow.editor-toolbar button.ql-clinical { font-size: 13px; font-weight: 500; gap: 6px; }
+.ql-snow.editor-toolbar .tb-dot {
+  width: 10px; height: 10px; border-radius: 3px;
+  background: #fdeee4; border-left: 3px solid var(--color-accent, #c4572a);
+}
+.ql-snow.editor-toolbar .ql-picker { height: 32px; line-height: 32px; }
+.ql-snow.editor-toolbar .ql-picker-label { display: inline-flex; align-items: center; padding-left: 8px; }
+.ql-snow.editor-toolbar .ql-formats { margin: 0; }
+
+/* Русские подписи выпадающего списка «стиль текста» */
+.ql-toolbar.ql-snow .ql-picker.ql-header { width: 150px; }
+.ql-toolbar.ql-snow .ql-picker.ql-header .ql-picker-label::before,
+.ql-toolbar.ql-snow .ql-picker.ql-header .ql-picker-item::before { content: "Обычный текст"; }
+.ql-toolbar.ql-snow .ql-picker.ql-header .ql-picker-label[data-value="2"]::before,
+.ql-toolbar.ql-snow .ql-picker.ql-header .ql-picker-item[data-value="2"]::before { content: "Заголовок"; font-size: 18px; font-weight: 700; }
+.ql-toolbar.ql-snow .ql-picker.ql-header .ql-picker-label[data-value="3"]::before,
+.ql-toolbar.ql-snow .ql-picker.ql-header .ql-picker-item[data-value="3"]::before { content: "Подзаголовок"; font-size: 16px; font-weight: 700; }
+.ql-toolbar.ql-snow .ql-picker.ql-header .ql-picker-label[data-value="4"]::before,
+.ql-toolbar.ql-snow .ql-picker.ql-header .ql-picker-item[data-value="4"]::before { content: "Малый заголовок"; font-size: 14px; font-weight: 700; color: var(--color-primary); }
+
+/* В редакторе Quill сбрасывает отступы — возвращаем те же, что на сайте. */
+.ql-editor.rich-content h4 { font-size: 16px; margin: 20px 0 8px; color: var(--color-primary); }
+
 @media (max-width: 700px) {
-  .editor-tools button { padding: 8px 10px; }
-  .tools-sep { display: none; }
+  .ql-snow.editor-toolbar button { width: 36px; height: 36px; }
+  .editor-toolbar .tb-group + .tb-group { padding-left: 0; border-left: 0; }
+  .editor-toolbar .tb-sep { display: none; }
 }

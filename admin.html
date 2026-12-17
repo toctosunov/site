@@ -4,8 +4,8 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Админ-панель — Гистология, цитология и эмбриология</title>
-  <link rel="stylesheet" href="styles.css?v=4" />
-  <link rel="stylesheet" href="admin.css?v=5" />
+  <link rel="stylesheet" href="styles.css?v=5" />
+  <link rel="stylesheet" href="admin.css?v=6" />
   <link href="https://cdnjs.cloudflare.com/ajax/libs/quill/1.3.7/quill.snow.min.css" rel="stylesheet" />
 </head>
 <body>
@@ -60,25 +60,77 @@
               <div class="breadcrumb" id="editor-breadcrumb"></div>
               <h2 id="editor-title" class="editor-title"></h2>
             </div>
-            <div class="editor-hint">
-              Абзац можно вставить в любое место кнопками «¶» (даже перед списком или
-              картинкой в начале), а блок — переставить кнопками «▲ ▼» или Alt+↑ / Alt+↓.
-              Чтобы изменить размер картинки или выровнять её по центру/справа —
-              кликните по картинке в тексте.
-            </div>
+            <details class="editor-help">
+              <summary>Подсказки по редактору</summary>
+              <ul>
+                <li><b>Красная строка</b> (кнопка с отступом) — выделите абзацы и нажмите; чтобы применить ко всему тексту, нажмите Ctrl+A.</li>
+                <li><b>Клин. пример</b> — оранжевая рамка, как «Клинические примеры» на сайте. Выделите нужные абзацы и нажмите кнопку ещё раз, чтобы убрать рамку.</li>
+                <li><b>▲ ▼</b> или Alt+↑ / Alt+↓ — переставить блок с курсором. <b>¶↑ ¶↓</b> — вставить пустой абзац выше или ниже (например, перед списком в самом начале текста).</li>
+                <li>Картинка: кликните по ней — появятся маркеры размера и выравнивание.</li>
+              </ul>
+            </details>
           </div>
           <div id="quill-editor-wrap">
-            <div id="editor-tools" class="editor-tools" role="toolbar" aria-label="Работа с блоками текста">
-              <button type="button" data-tool="undo" title="Отменить последнее действие (Ctrl+Z)">↶ Отменить</button>
-              <button type="button" data-tool="redo" title="Вернуть отменённое (Ctrl+Shift+Z)">↷ Вернуть</button>
-              <span class="tools-sep"></span>
-              <button type="button" data-tool="para-start" title="Пустой абзац в самом начале текста — даже если там список, цитата или картинка">¶ В начало</button>
-              <button type="button" data-tool="para-above" title="Пустой абзац над блоком, где стоит курсор">¶↑ Выше</button>
-              <button type="button" data-tool="para-below" title="Пустой абзац под блоком, где стоит курсор">¶↓ Ниже</button>
-              <button type="button" data-tool="para-end" title="Пустой абзац в самом конце текста">¶ В конец</button>
-              <span class="tools-sep"></span>
-              <button type="button" data-tool="move-up" title="Переместить блок с курсором выше (Alt+↑)">▲ Блок выше</button>
-              <button type="button" data-tool="move-down" title="Переместить блок с курсором ниже (Alt+↓)">▼ Блок ниже</button>
+            <div id="editor-toolbar" class="editor-toolbar">
+              <span class="tb-group">
+                <select class="ql-header" title="Стиль текста">
+                  <option value="2"></option>
+                  <option value="3"></option>
+                  <option value="4"></option>
+                  <option selected></option>
+                </select>
+                <select class="ql-size" title="Размер букв">
+                  <option selected></option>
+          <option value="12px"></option>
+          <option value="14px"></option>
+          <option value="18px"></option>
+          <option value="20px"></option>
+          <option value="24px"></option>
+          <option value="28px"></option>
+          <option value="32px"></option>
+                </select>
+              </span>
+              <span class="tb-group">
+                <button type="button" class="ql-bold" title="Жирный (Ctrl+B)"></button>
+                <button type="button" class="ql-italic" title="Курсив (Ctrl+I)"></button>
+                <button type="button" class="ql-underline" title="Подчёркнутый (Ctrl+U)"></button>
+              </span>
+              <span class="tb-group">
+                <select class="ql-align" title="Выравнивание">
+                  <option selected></option>
+                  <option value="center"></option>
+                  <option value="right"></option>
+                  <option value="justify"></option>
+                </select>
+                <button type="button" class="ql-textIndent" value="1.5em" title="Красная строка — отступ первой строки абзаца">
+                  <svg viewBox="0 0 18 18"><line class="ql-stroke" x1="8" x2="15" y1="4" y2="4"/><line class="ql-stroke" x1="3" x2="15" y1="8" y2="8"/><line class="ql-stroke" x1="3" x2="15" y1="12" y2="12"/><line class="ql-stroke" x1="3" x2="11" y1="16" y2="16"/></svg>
+                </button>
+              </span>
+              <span class="tb-group">
+                <button type="button" class="ql-list" value="ordered" title="Нумерованный список"></button>
+                <button type="button" class="ql-list" value="bullet" title="Маркированный список"></button>
+                <button type="button" class="ql-indent" value="-1" title="Уменьшить отступ пункта списка (Shift+Tab)"></button>
+                <button type="button" class="ql-indent" value="+1" title="Вложить пункт списка глубже (Tab)"></button>
+                <button type="button" class="ql-blockquote" title="Цитата"></button>
+                <button type="button" class="ql-clinical tb-text" title="Рамка «Клинический пример» (оранжевая полоса слева)"><i class="tb-dot"></i>Клин. пример</button>
+              </span>
+              <span class="tb-group">
+                <button type="button" class="ql-link" title="Ссылка"></button>
+                <button type="button" class="ql-image" title="Вставить картинку"></button>
+                <button type="button" class="ql-clean" title="Убрать форматирование"></button>
+              </span>
+              <span class="tb-sep"></span>
+              <span class="tb-group">
+                <button type="button" class="ql-undo tb-text" title="Отменить (Ctrl+Z)">↶</button>
+                <button type="button" class="ql-redo tb-text" title="Вернуть (Ctrl+Shift+Z)">↷</button>
+              </span>
+              <span class="tb-group">
+                <span class="tb-label">Блок</span>
+                <button type="button" class="ql-moveUp tb-text" title="Переместить блок с курсором выше (Alt+↑)">▲</button>
+                <button type="button" class="ql-moveDown tb-text" title="Переместить блок с курсором ниже (Alt+↓)">▼</button>
+                <button type="button" class="ql-paraAbove tb-text" title="Вставить пустой абзац выше блока с курсором">¶↑</button>
+                <button type="button" class="ql-paraBelow tb-text" title="Вставить пустой абзац ниже блока с курсором">¶↓</button>
+              </span>
             </div>
             <div id="quill-editor"></div>
             <div id="upload-overlay" class="upload-overlay" hidden>
@@ -94,6 +146,6 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/quill/1.3.7/quill.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/quill-blot-formatter@1.0.5/dist/quill-blot-formatter.min.js"></script>
   <script src="vendor/purify.min.js?v=4"></script>
-  <script type="module" src="admin.js?v=5"></script>
+  <script type="module" src="admin.js?v=6"></script>
 </body>
 </html>
