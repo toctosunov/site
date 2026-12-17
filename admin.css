@@ -147,7 +147,9 @@ body { background: var(--color-bg); }
 
 .tree-row {
   display: flex;
-  align-items: center;
+  /* flex-start, а не center: при длинном названии (2-3 строки) центрирование
+     по всей высоте строки сажало бейдж и иконки поверх середины текста. */
+  align-items: flex-start;
   gap: 2px;
   padding: 4px 4px 4px 2px;
   border-radius: 8px;
@@ -169,13 +171,16 @@ body { background: var(--color-bg); }
   font-size: 10px;
   color: var(--color-text-muted);
   transition: transform 0.15s ease;
+  margin-top: 6px; /* выравнивание по первой строке заголовка, см. .tree-row */
 }
 .tree-toggle.open { transform: rotate(90deg); }
 .tree-toggle.invisible { visibility: hidden; }
 
 .tree-title {
   flex: 1;
-  min-width: 0;
+  /* Не 0: при нехватке места пусть бейдж и иконки переносятся на свою
+     строку (row уже flex-wrap: wrap), а не сжимают название до пары букв в столбик. */
+  min-width: 120px;
   font-size: 13.5px;
   line-height: 1.35;
   background: none;
@@ -184,6 +189,9 @@ body { background: var(--color-bg); }
   cursor: pointer;
   color: var(--color-text);
   padding: 4px 0;
+  /* В узкой колонке длинное слово не помещается по ширине и без этого
+     вылезает за край кнопки, наезжая на бейдж и иконки справа. */
+  overflow-wrap: anywhere;
 }
 
 .tree-badge-mini {
@@ -192,6 +200,7 @@ body { background: var(--color-bg); }
   border-radius: 999px;
   background: rgba(0,0,0,0.08);
   margin-right: 2px;
+  margin-top: 7px; /* выравнивание по первой строке заголовка, см. .tree-row */
   flex-shrink: 0;
 }
 
@@ -200,6 +209,7 @@ body { background: var(--color-bg); }
   gap: 1px;
   flex-shrink: 0;
   margin-left: auto;
+  margin-top: 2px; /* выравнивание по первой строке заголовка, см. .tree-row */
 }
 
 .tree-actions button {
