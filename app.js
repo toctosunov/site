@@ -128,6 +128,9 @@ const SITE_TITLE_FALLBACK = "Гистология, цитология и эмб�
         const nowOpen = !childrenEl.classList.contains("open");
         childrenEl.classList.toggle("open", nowOpen);
         btn.classList.toggle("expanded", nowOpen);
+        // Пользователь сам свернул/развернул раздел: при переходе на него
+        // не раскрываем его автоматически обратно (см. setActiveNav).
+        skipAutoOpenId = node.id;
       }
       navigateTo(node.id);
       closeMobileSidebar();
@@ -149,13 +152,21 @@ const SITE_TITLE_FALLBACK = "Гистология, цитология и эмб�
     return wrapper;
   }
 
+  // id раздела, который пользователь только что кликнул в меню: его открытое
+  // или закрытое состояние уже выставлено кликом, и переход по хэшу не должен
+  // раскрывать его обратно (иначе раскрытый раздел нельзя было свернуть).
+  let skipAutoOpenId = null;
+
   function setActiveNav(id) {
     document.querySelectorAll(".nav-item").forEach((el) => {
       el.classList.toggle("active", el.dataset.id === id);
     });
+    const skipId = skipAutoOpenId;
+    skipAutoOpenId = null;
     const entry = index.get(id);
     if (!entry) return;
     entry.path.forEach((ancestor) => {
+      if (ancestor.id === skipId) return;
       const btn = sidebarEl.querySelector('.nav-item[data-id="' + ancestor.id + '"]');
       if (btn) {
         const wrapper = btn.parentElement;
