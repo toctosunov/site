@@ -517,6 +517,23 @@ footer.site-footer {
 .article .rich-content ol li.ql-indent-2,
 .article .rich-content ol li.ql-indent-5,
 .article .rich-content ol li.ql-indent-8 { list-style-type: lower-roman; }
-.article .rich-content p.ql-indent-1 { padding-left: 3em; }
-.article .rich-content p.ql-indent-2 { padding-left: 6em; }
-.article .rich-content p.ql-indent-3 { padding-left: 9em; }
+.article .rich-content :is(p, h2, h3, blockquote).ql-indent-1 { padding-left: 3em; }
+.article .rich-content :is(p, h2, h3, blockquote).ql-indent-2 { padding-left: 6em; }
+.article .rich-content :is(p, h2, h3, blockquote).ql-indent-3 { padding-left: 9em; }
+.article .rich-content :is(p, h2, h3, blockquote).ql-indent-4 { padding-left: 12em; }
+.article .rich-content :is(p, h2, h3, blockquote).ql-indent-5 { padding-left: 15em; }
+.article .rich-content :is(p, h2, h3, blockquote).ql-indent-6 { padding-left: 18em; }
+.article .rich-content :is(p, h2, h3, blockquote).ql-indent-7 { padding-left: 21em; }
+.article .rich-content :is(p, h2, h3, blockquote).ql-indent-8 { padding-left: 24em; }
+
+/* Пробелы, поставленные в начале абзаца (и несколько пробелов подряд), в редакторе
+   видны, а в обычном HTML браузер их «схлопывает» — из-за этого текст на сайте
+   начинался с самого края. Сохраняем их так же, как редактор (white-space: pre-wrap).
+   Применяем только к самим абзацам и заголовкам, не к контейнеру: иначе пробелы
+   между блоками в старом тексте давали бы лишние пустые строки. */
+.rich-content p,
+.rich-content h2,
+.rich-content h3,
+.rich-content blockquote {
+  white-space: pre-wrap;
+}
