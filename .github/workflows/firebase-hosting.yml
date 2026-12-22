@@ -1,0 +1,34 @@
+# Автоматический деплой сайта на Firebase Hosting при каждом пуше в main.
+#
+# Нужен один секрет в репозитории — FIREBASE_SERVICE_ACCOUNT
+# (Settings → Secrets and variables → Actions). Как его получить — в README,
+# раздел «Автодеплой на Firebase Hosting».
+#
+# Правила Firestore/Storage этим файлом НЕ публикуются — они меняются отдельно
+# и осознанно (см. README), чтобы случайный коммит не поменял доступ к базе.
+name: Deploy to Firebase Hosting
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: # можно запустить вручную: вкладка Actions → Run workflow
+
+permissions:
+  contents: read
+
+concurrency:
+  group: firebase-hosting
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      # Версии действий закреплены по коммиту (а не по «плавающему» тегу),
+      # чтобы сторонний код не мог подмениться без вашего ведома.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: FirebaseExtended/action-hosting-deploy@500ac625ca2dd40cbd15f7659af953801858032a # v0.11.0
+        with:
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          projectId: infosite-4f5b2
+          channelId: live
