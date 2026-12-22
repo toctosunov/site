@@ -150,6 +150,26 @@ firebase deploy --only storage            # правила Storage
 не сработает. Ключи в `firebase-config.js` остаются публичными и при Hosting —
 защищают данные не они, а правила доступа выше (и отключённая самостоятельная регистрация).
 
+
+### Автодеплой на Firebase Hosting (GitHub Actions)
+
+Файл `.github/workflows/firebase-hosting.yml` публикует сайт на Firebase Hosting после
+каждого пуша в `main` (и по кнопке: вкладка **Actions → Deploy to Firebase Hosting → Run workflow**).
+Один раз нужно создать ключ и положить его в секрет репозитория:
+
+1. Откройте [Google Cloud Console → IAM → Service Accounts](https://console.cloud.google.com/iam-admin/serviceaccounts)
+   (проект `infosite-4f5b2`) → **Create service account**, имя, например, `github-hosting-deploy`.
+2. Выдайте роли: **Firebase Hosting Admin** и **API Keys Viewer**
+   (`roles/firebasehosting.admin`, `roles/serviceusage.apiKeysViewer`).
+3. Откройте созданный аккаунт → вкладка **Keys → Add key → Create new key → JSON**. Скачается файл.
+4. В репозитории GitHub: **Settings → Secrets and variables → Actions → New repository secret**,
+   имя `FIREBASE_SERVICE_ACCOUNT`, значение — **всё содержимое** скачанного JSON-файла.
+5. Удалите скачанный файл с устройства. Никому не отправляйте его и не вставляйте в чаты.
+
+Правила базы и Storage автодеплой **не** трогает — публикуйте их вручную (см. выше).
+После первого успешного деплоя сайт доступен на `https://infosite-4f5b2.web.app`;
+старый GitHub Pages можно отключить (Settings → Pages → Unpublish site).
+
 ## Публикация на GitHub Pages
 
 1. В репозитории откройте **Settings → Pages**.
