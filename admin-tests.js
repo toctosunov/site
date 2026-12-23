@@ -3,13 +3,12 @@ import {
   doc, getDoc, getDocs, collection, query, where, writeBatch, deleteDoc, updateDoc,
   serverTimestamp, Timestamp,
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
-import { t, locale } from "./i18n.js?v=14";
-import { h } from "./dom.js?v=14";
+import { t, locale } from "./i18n.js?v=15";
+import { h } from "./dom.js?v=15";
 import {
-  grade, parseRows, fromGenerated, toCsv, toMillis, deadlineOf, newId, MAX_OPTIONS,
-} from "./tests-common.js?v=14";
-import { findIn, isLeaf, topicDocId } from "./tree-utils.js?v=14";
-import { generateQuestions, MAX_SOURCE_CHARS } from "./ai-gen.js?v=14";
+  grade, parseRows, toCsv, toMillis, deadlineOf, newId, MAX_OPTIONS,
+} from "./tests-common.js?v=15";
+import { findIn, isLeaf, topicDocId } from "./tree-utils.js?v=15";
 
 let db = null;
 let root = null;
@@ -191,7 +190,22 @@ function renderEditor() {
   );
 }
 
-// ---------- Генерация по разделам ----------
+// ---------- Текст раздела и задание для чата с ИИ ----------
+
+async function copy(text, status, fallback) {
+  try {
+    await navigator.clipboard.writeText(text);
+    status.textContent = t("copied");
+    fallback.hidden = true;
+  } catch (err) {
+    // Браузер не дал доступ к буферу — показываем текст, чтобы скопировать вручную.
+    console.error(err);
+    status.textContent = t("copyManual");
+    fallback.hidden = false;
+    fallback.value = text;
+    fallback.select();
+  }
+}
 
 function generatorCard() {
   const current = draft;
@@ -201,44 +215,50 @@ function generatorCard() {
     if (!isLeaf(n)) walk(n.children, depth + 1);
   });
   walk(sections, 0);
+
+  let source = "";
+  let request = 0;
   const status = h("p", { class: "t-meta", role: "status" });
-  const select = h("select", { onchange: () => { current.topicId = select.value; dirty = true; } },
+  const fallback = h("textarea", { rows: 6, readOnly: true, hidden: true });
+  const count = h("input", { type: "number", min: 1, max: 100, value: wanted, oninput: () => { wanted = Number(count.value); } });
+  const copyText = btn(t("copySource"), () => copy(source, status, fallback), "t-btn");
+  copyText.disabled = true;
+  const copyPrompt = btn(t("copyPrompt"), () => copy(t("chatPrompt", { n: wanted >= 1 ? Math.round(wanted) : 30 }), status, fallback), "t-btn");
+
+  // Текст загружается сразу при выборе: некоторые браузеры разрешают копировать только по самому клику.
+  const load = async () => {
+    const my = ++request;
+    source = "";
+    copyText.disabled = true;
+    fallback.hidden = true;
+    status.textContent = "";
+    if (!select.value) return;
+    status.textContent = t("loading");
+    try {
+      const text = await sectionText(findIn(sections, select.value).node);
+      if (my !== request || current !== draft) return;
+      source = text;
+      copyText.disabled = !text;
+      status.textContent = text ? t("sourceSize", { n: text.length }) : t("noSourceText");
+    } catch (err) {
+      console.error(err);
+      if (my === request) status.textContent = t("loadFail", { e: err.message });
+    }
+  };
+  const select = h("select", { onchange: () => { current.topicId = select.value; dirty = true; load(); } },
     h("option", { value: "" }, t("pickSection")),
     flat.map(([n, depth]) => h("option", { value: n.id }, "\u00a0\u00a0".repeat(depth) + n.title)));
   select.value = current.topicId && findIn(sections, current.topicId) ? current.topicId : "";
-  const count = h("input", { type: "number", min: 1, max: 50, value: wanted, oninput: () => { wanted = Number(count.value); } });
-  const button = btn(t("generate"), async () => {
-    if (!select.value) { status.textContent = t("pickSection"); return; }
-    if (!Number.isInteger(wanted) || wanted < 1 || wanted > 50) { status.textContent = t("badCount"); return; }
-    button.disabled = true;
-    status.textContent = t("generating");
-    try {
-      const node = findIn(sections, select.value).node;
-      const source = await sectionText(node);
-      if (source.length < 200) { status.textContent = t("noSourceText"); return; }
-      if (source.length > MAX_SOURCE_CHARS) { status.textContent = t("sourceTooBig"); return; }
-      const added = fromGenerated(await generateQuestions(source, wanted)).slice(0, wanted);
-      if (current !== draft) return;
-      if (!added.length) throw new Error("empty response");
-      draft.questions.push(...added);
-      if (!draft.title.trim()) draft.title = node.title;
-      dirty = true;
-      renderEditor();
-      document.getElementById("t-message").textContent = t("generated", { n: added.length });
-    } catch (err) {
-      console.error(err);
-      status.textContent = t("generateFail", { e: err.message });
-    } finally {
-      button.disabled = false;
-    }
-  }, "t-btn");
+  load();
 
   return h("div", { class: "card t-card" },
-    h("h3", {}, t("generateTitle")),
+    h("h3", {}, t("chatTitle")),
+    h("p", { class: "t-meta" }, t("chatHelp")),
     h("label", { class: "t-field" }, t("section"), select),
     h("label", { class: "t-field" }, t("howMany"), count),
-    h("div", { class: "t-row" }, button),
-    status);
+    h("div", { class: "t-row" }, copyText, copyPrompt),
+    status,
+    fallback);
 }
 
 // Тексты самого раздела и всех вложенных тем, без разметки.
