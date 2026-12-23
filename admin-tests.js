@@ -3,11 +3,11 @@ import {
   doc, getDoc, getDocs, collection, query, where, writeBatch, deleteDoc, updateDoc,
   serverTimestamp, Timestamp,
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
-import { t, locale } from "./i18n.js?v=11";
-import { h } from "./dom.js?v=11";
+import { t, locale } from "./i18n.js?v=12";
+import { h } from "./dom.js?v=12";
 import {
   grade, parseRows, toCsv, toMillis, deadlineOf, newId, MAX_OPTIONS,
-} from "./tests-common.js?v=11";
+} from "./tests-common.js?v=12";
 
 let db = null;
 let root = null;
@@ -268,9 +268,8 @@ async function saveTest() {
     await batch.commit();
     current.isNew = false;
     dirty = false;
-    renderEditor();
-    document.getElementById("t-message").textContent = t("testSaved");
     alert(t("testSaved"));
+    showTestList();
   } catch (err) { fail(err); }
 }
 

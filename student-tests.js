@@ -9,9 +9,9 @@ import {
   collection, query, where, serverTimestamp,
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
-import { t, lang, locale, setLang, applyI18n } from "./i18n.js?v=11";
-import { h } from "./dom.js?v=11";
-import { grade, seededShuffle, deadlineOf, toMillis } from "./tests-common.js?v=11";
+import { t, lang, locale, setLang, applyI18n } from "./i18n.js?v=12";
+import { h } from "./dom.js?v=12";
+import { grade, seededShuffle, deadlineOf, toMillis } from "./tests-common.js?v=12";
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
@@ -336,7 +336,10 @@ window.addEventListener("beforeunload", (e) => {
 
 document.getElementById("lang-btn").addEventListener("click", () => {
   setLang(lang === "ru" ? "en" : "ru");
+  // Экран перерисовывается заново — переносим то, что уже набрано в полях формы.
+  const typed = [...root.querySelectorAll("form input")].map((el) => el.value);
   rerender();
+  root.querySelectorAll("form input").forEach((el, i) => { el.value = typed[i] || ""; });
 });
 
 applyI18n();
