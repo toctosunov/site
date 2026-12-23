@@ -9,9 +9,9 @@ import {
   collection, query, where, serverTimestamp,
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
-import { t, lang, locale, setLang, applyI18n } from "./i18n.js?v=13";
-import { h } from "./dom.js?v=13";
-import { grade, seededShuffle, deadlineOf, toMillis } from "./tests-common.js?v=13";
+import { t, lang, locale, setLang, applyI18n } from "./i18n.js?v=14";
+import { h } from "./dom.js?v=14";
+import { grade, seededShuffle, deadlineOf, toMillis } from "./tests-common.js?v=14";
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);

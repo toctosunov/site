@@ -1,7 +1,7 @@
 // Черновик вопросов по тексту разделов: Gemini через Firebase AI Logic.
 // Отдельная (более новая) версия Firebase SDK и отдельный экземпляр приложения:
 // остальной сайт остаётся на своей версии. Загружается только по кнопке в админке.
-import { firebaseConfig, recaptchaSiteKey } from "./firebase-config.js";
+import { firebaseConfig, recaptchaSiteKey } from "./firebase-config.js?v=14";
 
 const SDK = "https://www.gstatic.com/firebasejs/13.5.1/";
 const MODELS = ["gemini-4-hydrogen", "gemini-3.8-flash"];

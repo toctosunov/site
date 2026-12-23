@@ -21,5 +21,5 @@ export const firebaseConfig = {
 };
 
 // Ключ сайта reCAPTCHA Enterprise для App Check (нужен генерации вопросов).
-// Это публичный ключ, не секрет. Пока пусто — App Check не подключается.
-export const recaptchaSiteKey = "";
+// Это публичный ключ, не секрет.
+export const recaptchaSiteKey = "6LfGy04uAAAAAGDsFxSmkHgOpMhVVwWA_ZZyq8QG";

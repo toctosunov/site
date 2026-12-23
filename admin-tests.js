@@ -3,13 +3,13 @@ import {
   doc, getDoc, getDocs, collection, query, where, writeBatch, deleteDoc, updateDoc,
   serverTimestamp, Timestamp,
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
-import { t, locale } from "./i18n.js?v=13";
-import { h } from "./dom.js?v=13";
+import { t, locale } from "./i18n.js?v=14";
+import { h } from "./dom.js?v=14";
 import {
   grade, parseRows, fromGenerated, toCsv, toMillis, deadlineOf, newId, MAX_OPTIONS,
-} from "./tests-common.js?v=13";
-import { findIn, isLeaf, topicDocId } from "./tree-utils.js?v=13";
-import { generateQuestions, MAX_SOURCE_CHARS } from "./ai-gen.js?v=13";
+} from "./tests-common.js?v=14";
+import { findIn, isLeaf, topicDocId } from "./tree-utils.js?v=14";
+import { generateQuestions, MAX_SOURCE_CHARS } from "./ai-gen.js?v=14";
 
 let db = null;
 let root = null;
