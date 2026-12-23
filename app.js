@@ -5,8 +5,8 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/fireba
 import { getFirestore, doc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
 import { sanitizeRichText } from "./sanitize.js?v=4";
-import { t, lang, setLang, applyI18n } from "./i18n.js?v=10";
-import { topicDocId } from "./tree-utils.js?v=10";
+import { t, lang, setLang, applyI18n } from "./i18n.js?v=11";
+import { topicDocId } from "./tree-utils.js?v=11";
 
 const app = initializeApp(firebaseConfig);
 const db = getFirestore(app);

@@ -1,13 +1,13 @@
 // Раздел «Тесты» в админке: редактор, импорт из Excel, расписание, результаты.
 import {
-  doc, getDoc, getDocs, collection, query, where, writeBatch, deleteDoc,
+  doc, getDoc, getDocs, collection, query, where, writeBatch, deleteDoc, updateDoc,
   serverTimestamp, Timestamp,
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
-import { t, locale } from "./i18n.js?v=10";
-import { h } from "./dom.js?v=10";
+import { t, locale } from "./i18n.js?v=11";
+import { h } from "./dom.js?v=11";
 import {
   grade, parseRows, toCsv, toMillis, deadlineOf, newId, MAX_OPTIONS,
-} from "./tests-common.js?v=10";
+} from "./tests-common.js?v=11";
 
 let db = null;
 let root = null;
@@ -39,7 +39,7 @@ const fmt = (v) => v ? new Date(toMillis(v)).toLocaleString(locale(), { dateStyl
 async function loadTests() {
   const snap = await getDocs(collection(db, "tests"));
   tests = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
-    .sort((a, b) => toMillis(b.opensAt) - toMillis(a.opensAt));
+    .sort((a, b) => toMillis(b.updatedAt) - toMillis(a.updatedAt));
 }
 
 export async function showTestList() {
@@ -49,20 +49,67 @@ export async function showTestList() {
   root.replaceChildren(h("p", {}, t("loading")));
   try { await loadTests(); } catch (err) { return fail(err); }
   if (my !== token) return;
-  const now = Date.now();
   root.replaceChildren(
     h("div", { class: "t-row" },
       btn(t("newTest"), () => openEditor(null), "t-btn"),
       btn(t("results"), () => showResults(""))),
-    ...tests.map((x) => {
-      const state = !x.published ? "draft" : now < toMillis(x.opensAt) ? "notOpen" : now < toMillis(x.closesAt) ? "openNow" : "closed";
-      return h("div", { class: "card t-card" },
-        h("h3", {}, x.title),
-        h("p", { class: "t-meta" }, [t(state), t("questionsCount", { n: x.questionCount }), fmt(x.opensAt) + " – " + fmt(x.closesAt)].join(" · ")),
-        h("div", { class: "t-row" }, btn("✏️ " + t("questions"), () => openEditor(x.id)), btn(t("results"), () => showResults(x.id))));
-    }),
+    ...tests.map(testRow),
     ...(tests.length ? [] : [h("p", {}, t("noTests"))]),
   );
+}
+
+// Тест создаётся закрытым; открывают и закрывают его из списка, когда нужно.
+function testRow(x) {
+  const now = Date.now();
+  const state = !x.published ? "draft" : now < toMillis(x.opensAt) ? "scheduled" : now < toMillis(x.closesAt) ? "openNow" : "closed";
+  const live = state === "openNow" || state === "scheduled";
+  const panel = h("div", {});
+  const info = [t(state), t("questionsCount", { n: x.questionCount }), t("minutes", { n: x.durationMin })];
+  if (x.published) info.push(fmt(x.opensAt) + " – " + fmt(x.closesAt));
+  return h("div", { class: "card t-card" },
+    h("h3", {}, x.title),
+    h("p", { class: "t-meta" }, info.join(" · ")),
+    h("div", { class: "t-row" },
+      live
+        ? btn(t("closeTest"), () => closeTest(x), "t-btn t-btn-danger")
+        : btn(t("openTest"), () => showOpenForm(x, panel), "t-btn"),
+      btn("✏️ " + t("questions"), () => openEditor(x.id)),
+      btn(t("results"), () => showResults(x.id))),
+    panel);
+}
+
+function showOpenForm(x, panel) {
+  if (!x.questionCount) return alert(t("needQuestions"));
+  const start = new Date();
+  start.setSeconds(0, 0);
+  const from = h("input", { type: "datetime-local", value: toLocalInput(start.getTime()) });
+  const to = h("input", { type: "datetime-local", value: toLocalInput(start.getTime() + 2 * 3600000) });
+  panel.replaceChildren(
+    h("label", { class: "t-field" }, t("opensAt"), from),
+    h("label", { class: "t-field" }, t("closesAt"), to),
+    h("div", { class: "t-row" },
+      btn(t("openTest"), async () => {
+        const opensAt = new Date(from.value).getTime();
+        const closesAt = new Date(to.value).getTime();
+        if (!(closesAt > opensAt && closesAt > Date.now())) return alert(t("needDates"));
+        await setSchedule(x.id, { published: true, opensAt: Timestamp.fromMillis(opensAt), closesAt: Timestamp.fromMillis(closesAt) });
+      }, "t-btn"),
+      btn(t("cancel"), () => panel.replaceChildren())));
+}
+
+async function closeTest(x) {
+  if (!confirm(t("closeConfirm", { title: x.title }))) return;
+  // Ещё не начавшийся тест просто прячем; идущий закрываем текущим временем.
+  await setSchedule(x.id, Date.now() < toMillis(x.opensAt)
+    ? { published: false }
+    : { closesAt: Timestamp.fromMillis(Date.now()) });
+}
+
+async function setSchedule(id, fields) {
+  try {
+    await updateDoc(doc(db, "tests", id), fields);
+    showTestList();
+  } catch (err) { fail(err); }
 }
 
 // ---------- Редактор ----------
@@ -71,12 +118,9 @@ async function openEditor(id) {
   const my = ++token;
   try {
     if (!id) {
-      const start = new Date(Date.now() + 5 * 60000);
-      start.setSeconds(0, 0);
       draft = {
         id: newId() + newId(), isNew: true, title: "", description: "", durationMin: 20,
-        opensAt: start.getTime(), closesAt: start.getTime() + 7 * 86400000,
-        published: false, shuffle: true, showResult: "after_close", questions: [],
+        shuffle: true, showResult: "after_close", questions: [],
       };
     } else {
       const [m, q, k] = await Promise.all(["tests", "testQuestions", "testKeys"].map((c) => getDoc(doc(db, c, id))));
@@ -84,7 +128,7 @@ async function openEditor(id) {
       const meta = m.data();
       const key = k.exists() ? k.data().answers : {};
       draft = {
-        ...meta, id, isNew: false, opensAt: toMillis(meta.opensAt), closesAt: toMillis(meta.closesAt),
+        ...meta, id, isNew: false,
         questions: (q.exists() ? q.data().questions : []).map((x) => ({ ...x, options: [...x.options], correct: [...(key[x.id] || [])] })),
       };
     }
@@ -116,14 +160,11 @@ function renderEditor() {
       bind(t("testTitle"), "title", { type: "text", value: draft.title, maxLength: 150 }),
       bind(t("testDesc"), "description", { type: "text", value: draft.description, maxLength: 500 }),
       bind(t("duration"), "durationMin", { type: "number", min: 1, max: 600, value: draft.durationMin }, (el) => Number(el.value)),
-      bind(t("opensAt"), "opensAt", { type: "datetime-local", value: toLocalInput(draft.opensAt) }, (el) => new Date(el.value).getTime()),
-      bind(t("closesAt"), "closesAt", { type: "datetime-local", value: toLocalInput(draft.closesAt) }, (el) => new Date(el.value).getTime()),
       h("label", { class: "t-field" }, t("showResult"),
         h("select", { onchange: (e) => { draft.showResult = e.target.value; dirty = true; } },
           [["never", "showNever"], ["after_close", "showClose"], ["after_submit", "showSubmit"]]
             .map(([v, k]) => h("option", { value: v, selected: draft.showResult === v }, t(k))))),
-      check(t("shuffle"), "shuffle"),
-      check(t("published"), "published")),
+      check(t("shuffle"), "shuffle")),
     h("h3", {}, t("questions") + " (" + draft.questions.length + ")"),
     h("div", { class: "t-row" },
       btn(t("importExcel"), () => file.click()),
@@ -192,8 +233,7 @@ async function importFile(file) {
 function validate() {
   if (!draft.title.trim()) return t("needTitle");
   if (!Number.isInteger(draft.durationMin) || draft.durationMin < 1 || draft.durationMin > 600) return t("needDuration");
-  if (!(draft.closesAt > draft.opensAt)) return t("needDates");
-  if (draft.published && !draft.questions.length) return t("needQuestions");
+  if (!draft.questions.length) return t("needQuestions");
   const bad = draft.questions.findIndex((q) =>
     !q.text.trim() || q.options.length < 2 || q.options.some((o) => !o.trim()) || !q.correct.length);
   return bad >= 0 ? t("badQuestion", { n: bad + 1 }) : "";
@@ -208,11 +248,14 @@ async function saveTest() {
       const used = await getDocs(query(collection(db, "attempts"), where("testId", "==", current.id)));
       if (!used.empty && !confirm(t("hasAttempts"))) return;
     }
+    // Расписание меняется только кнопками в списке — берём его из базы как есть.
+    const saved = current.isNew ? null : (await getDoc(doc(db, "tests", current.id))).data();
     const batch = writeBatch(db);
     batch.set(doc(db, "tests", current.id), {
       title: current.title.trim(), description: current.description.trim(), durationMin: current.durationMin,
-      opensAt: Timestamp.fromMillis(current.opensAt), closesAt: Timestamp.fromMillis(current.closesAt),
-      published: current.published, shuffle: current.shuffle, showResult: current.showResult,
+      opensAt: saved ? saved.opensAt : Timestamp.fromMillis(0),
+      closesAt: saved ? saved.closesAt : Timestamp.fromMillis(0),
+      published: saved ? saved.published : false, shuffle: current.shuffle, showResult: current.showResult,
       questionCount: current.questions.length, updatedAt: serverTimestamp(),
     });
     // Правильные ответы лежат отдельно от вопросов: студенту их не отдают.
