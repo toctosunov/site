@@ -1,40 +1,118 @@
 rules_version = '2';
 
-// Правила доступа к базе данных сайта.
+// Правила доступа к базе данных сайта (версия 2.0).
+// Публикация: Firebase Console → Firestore → Rules → вставить целиком → Publish
+// (или `firebase deploy --only firestore:rules`).
 //
-// Как применить: Firebase Console → Firestore Database → вкладка Rules →
-// вставить этот текст целиком вместо того, что там есть → Publish
-// (или командой `firebase deploy --only firestore:rules`).
-//
-// Логика:
-//  - Читать содержимое сайта (документы коллекции site: структура site/tree
-//    и тексты тем site/topic-<id>) может кто угодно — иначе публичный сайт
-//    не откроется без входа.
-//  - Писать может только АВТОР: пользователь, для которого в коллекции admins
-//    создан документ с его UID (admins/<uid>). Просто «быть залогиненным» мало:
-//    ключи Firebase публичны, и без этой проверки зарегистрироваться и править
-//    сайт смог бы кто угодно (если включена самостоятельная регистрация).
-//
-// ВАЖНО: ПЕРЕД публикацией этих правил создайте документ admins/<ваш UID> —
-// иначе вы сами потеряете право редактировать. См. README, раздел «Авторы».
+// Авторы — пользователи, для которых есть документ admins/<uid>.
+// Студенты регистрируются сами, поэтому «залогинен» не значит «автор».
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    function signedIn() { return request.auth != null; }
     function isAdmin() {
-      return request.auth != null
+      return signedIn()
         && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
     }
+    function testDoc(testId) {
+      return get(/databases/$(database)/documents/tests/$(testId)).data;
+    }
+    function attemptPath(testId) {
+      return /databases/$(database)/documents/attempts/$(testId + '_' + request.auth.uid);
+    }
 
+    // Материалы сайта.
     match /site/{docId} {
       allow read: if true;
       allow write: if isAdmin();
     }
 
-    // Список авторов. Человек может прочитать только свою запись;
-    // добавлять и удалять авторов можно только в консоли Firebase.
     match /admins/{uid} {
-      allow read: if request.auth != null && request.auth.uid == uid;
+      allow read: if signedIn() && request.auth.uid == uid;
       allow write: if false;
+    }
+
+    // Профиль студента.
+    match /users/{uid} {
+      allow read: if isAdmin() || (signedIn() && request.auth.uid == uid);
+      allow create, update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['name', 'group', 'email', 'updatedAt'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 100
+        && request.resource.data.group is string
+        && request.resource.data.group.size() > 0 && request.resource.data.group.size() <= 40
+        && request.resource.data.email == request.auth.token.email;
+      allow delete: if isAdmin();
+    }
+
+    // Карточка теста: название, расписание, длительность. Без вопросов.
+    match /tests/{testId} {
+      allow read: if isAdmin() || (signedIn() && resource.data.published == true);
+      allow write: if isAdmin();
+    }
+
+    // Вопросы видны студенту только после того, как он начал попытку.
+    match /testQuestions/{testId} {
+      allow read: if isAdmin() || (signedIn()
+        && exists(attemptPath(testId))
+        && testDoc(testId).published == true);
+      allow write: if isAdmin();
+    }
+
+    // Правильные ответы: студенту — только если автор разрешил показывать результат.
+    match /testKeys/{testId} {
+      allow read: if isAdmin() || (signedIn()
+        && exists(attemptPath(testId))
+        && (
+          (testDoc(testId).showResult == 'after_submit'
+            && get(attemptPath(testId)).data.status == 'submitted')
+          || (testDoc(testId).showResult == 'after_close'
+            && request.time >= testDoc(testId).closesAt)
+        ));
+      allow write: if isAdmin();
+    }
+
+    // Попытки: одна на тест на человека (id = <testId>_<uid>).
+    match /attempts/{attemptId} {
+      allow get: if isAdmin()
+        || (signedIn() && attemptId.matches('.*_' + request.auth.uid));
+      allow list: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
+
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(
+             ['testId', 'uid', 'name', 'group', 'email', 'status', 'answers', 'startedAt', 'seenAt'])
+        && request.resource.data.uid == request.auth.uid
+        && attemptId == request.resource.data.testId + '_' + request.auth.uid
+        && request.resource.data.status == 'in_progress'
+        && request.resource.data.answers.size() == 0
+        && request.resource.data.startedAt == request.time
+        && request.resource.data.seenAt == request.time
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.name ==
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.name
+        && request.resource.data.group ==
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.group
+        && testDoc(request.resource.data.testId).published == true
+        && request.time >= testDoc(request.resource.data.testId).opensAt
+        && request.time < testDoc(request.resource.data.testId).closesAt;
+
+      // Студент меняет только ответы и статус, пока идёт время (+1 минута на отправку).
+      allow update: if signedIn()
+        && resource.data.uid == request.auth.uid
+        && resource.data.status == 'in_progress'
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['answers', 'status', 'submittedAt', 'seenAt'])
+        && request.resource.data.answers is map
+        && request.resource.data.seenAt == request.time
+        && (request.resource.data.status == 'in_progress'
+            || (request.resource.data.status == 'submitted'
+                && request.resource.data.submittedAt == request.time))
+        && request.time < resource.data.startedAt
+             + duration.value(testDoc(resource.data.testId).durationMin, 'm')
+             + duration.value(60, 's')
+        && request.time < testDoc(resource.data.testId).closesAt + duration.value(60, 's');
+
+      allow delete: if isAdmin();
     }
   }
 }

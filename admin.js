@@ -33,6 +33,8 @@ import {
 import { firebaseConfig } from "./firebase-config.js";
 import { SEED_TREE } from "./seed-data.js";
 import { sanitizeRichText } from "./sanitize.js?v=4";
+import { t, lang, locale, setLang, applyI18n } from "./i18n.js?v=10";
+import { initAdminTests, resetAdminTests, showTestList } from "./admin-tests.js?v=10";
 import { insertParagraph, moveBlock, normalizeForEditor } from "./editor-tools.js?v=6";
 import {
   findIn,
@@ -42,7 +44,9 @@ import {
   hasLegacyContent,
   splitTree,
   topicDocId,
-} from "./tree-utils.js?v=4";
+} from "./tree-utils.js?v=10";
+
+applyI18n();
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
@@ -55,7 +59,7 @@ const MAX_IMAGE_MB = 8;
 const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
 // Документ Firestore не может быть больше 1 МБ — оставляем запас.
 const MAX_TOPIC_BYTES = 900 * 1024;
-const BUILD = "6"; // версия админки: показывается в шапке, чтобы было видно, что загрузилась свежая
+const BUILD = "2.0"; // версия админки: показывается в шапке, чтобы было видно, что загрузилась свежая
 
 // --- DOM ---
 const loginScreen = document.getElementById("login-screen");
@@ -114,31 +118,72 @@ logoutBtn.addEventListener("click", async () => {
 
 function humanAuthError(code) {
   switch (code) {
-    case "auth/invalid-email":
-      return "Некорректный email.";
+    case "auth/invalid-email": return t("errEmail");
     case "auth/user-not-found":
     case "auth/invalid-credential":
-    case "auth/wrong-password":
-      return "Неверный email или пароль.";
-    case "auth/too-many-requests":
-      return "Слишком много попыток входа. Подождите немного и попробуйте снова.";
-    default:
-      return "Не удалось войти: " + code;
+    case "auth/wrong-password": return t("errCredentials");
+    case "auth/too-many-requests": return t("errMany");
+    default: return t("errGeneric", { code });
   }
 }
 
+// Студенты тоже имеют аккаунты, поэтому в админку пускаем только тех, кто есть в admins.
+const deniedLogoutBtn = document.getElementById("denied-logout");
+deniedLogoutBtn.addEventListener("click", () => signOut(auth));
+
 onAuthStateChanged(auth, async (user) => {
+  let isAuthor = false;
+  let problem = "";
   if (user) {
-    loginScreen.hidden = true;
-    adminApp.hidden = false;
+    try {
+      isAuthor = (await getDoc(doc(db, "admins", user.uid))).exists();
+      if (!isAuthor) problem = t("notAuthor");
+    } catch (err) {
+      problem = t("loadFail", { e: err.message });
+    }
+  }
+  loginScreen.hidden = isAuthor;
+  adminApp.hidden = !isAuthor;
+  loginError.textContent = problem;
+  loginError.hidden = !problem;
+  deniedLogoutBtn.hidden = !user || isAuthor;
+  if (isAuthor) {
     userEmailEl.textContent = user.email + " · v" + BUILD;
     await bootAdmin();
   } else {
     stopAdmin();
-    adminApp.hidden = true;
-    loginScreen.hidden = false;
+    resetAdminTests();
+    showTab("materials");
   }
 });
+
+// ===================== ВКЛАДКИ И ЯЗЫК =====================
+
+initAdminTests(db, document.getElementById("tests-panel"));
+const materialsLayout = adminApp.querySelector(".layout");
+
+function showTab(name) {
+  const testsOpen = name === "tests";
+  materialsLayout.hidden = testsOpen;
+  document.getElementById("tests-panel").hidden = !testsOpen;
+  document.getElementById("tab-tests").classList.toggle("active", testsOpen);
+  document.getElementById("tab-materials").classList.toggle("active", !testsOpen);
+  menuToggle.style.visibility = testsOpen ? "hidden" : "";
+}
+document.getElementById("tab-materials").addEventListener("click", () => showTab("materials"));
+let testsOpened = false;
+document.getElementById("tab-tests").addEventListener("click", () => {
+  showTab("tests");
+  // Повторный клик по вкладке не должен стирать открытый редактор теста.
+  if (!testsOpened || !document.getElementById("tests-panel").childElementCount) showTestList();
+  testsOpened = true;
+});
+
+document.querySelectorAll(".lang-toggle").forEach((b) => b.addEventListener("click", async () => {
+  await flushContent();
+  setLang(lang === "ru" ? "en" : "ru");
+  location.reload();
+}));
 
 // ===================== ЗАГРУЗКА / СОХРАНЕНИЕ =====================
 
@@ -168,7 +213,7 @@ async function bootAdmin() {
     // Важно: при ошибке загрузки НЕ включаем редактирование, иначе пустое дерево
     // могло бы быть записано поверх настоящих данных.
     console.error(err);
-    setSaveStatus("error", "не удалось загрузить данные: " + err.message);
+    setSaveStatus("error", t("dataLoadFail", { e: err.message }));
     return;
   }
 
@@ -250,7 +295,7 @@ async function deleteTopicDocs(ids) {
 // нельзя делать ничего, кроме правки переданного массива. Вернуть false — отменить запись.
 async function mutateTree(fn) {
   if (!booted) {
-    alert("Данные ещё не загрузились. Подождите секунду и повторите.");
+    alert(t("notLoaded"));
     return false;
   }
   setSaveStatus("saving");
@@ -300,7 +345,7 @@ async function doFlush() {
     if (!entry || !isLeaf(entry.node)) continue; // тему уже удалили или превратили в раздел
 
     if (new Blob([item.html]).size > MAX_TOPIC_BYTES) {
-      setSaveStatus("error", "текст темы слишком большой (максимум ≈ 900 КБ) — сократите его, иначе он не сохранится");
+      setSaveStatus("error", t("tooBig"));
       hadError = true;
       continue;
     }
@@ -336,16 +381,16 @@ saveNowBtn.addEventListener("click", () => flushContent());
 function setSaveStatus(state, errMsg) {
   saveStatusEl.classList.remove("saving", "saved", "error");
   if (state === "loading") {
-    saveStatusEl.textContent = "Загрузка…";
+    saveStatusEl.textContent = t("loading");
   } else if (state === "saving") {
-    saveStatusEl.textContent = "Сохранение…";
+    saveStatusEl.textContent = t("saving");
     saveStatusEl.classList.add("saving");
   } else if (state === "saved") {
-    const t = new Date().toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
-    saveStatusEl.textContent = "Сохранено ✓ " + t;
+    const time = new Date().toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
+    saveStatusEl.textContent = t("savedAt", { t: time });
     saveStatusEl.classList.add("saved");
   } else if (state === "error") {
-    saveStatusEl.textContent = "Ошибка сохранения" + (errMsg ? ": " + errMsg : "");
+    saveStatusEl.textContent = t("saveError") + (errMsg ? ": " + errMsg : "");
     saveStatusEl.classList.add("error");
   }
 }
@@ -386,7 +431,7 @@ function newNode(sections, title) {
 // ===================== РЕДАКТИРОВАНИЕ СТРУКТУРЫ =====================
 
 async function addRootSection() {
-  const title = prompt("Название нового раздела верхнего уровня:");
+  const title = prompt(t("newSectionPrompt"));
   if (!title || !title.trim()) return;
   await mutateTree((sections) => {
     sections.push(newNode(sections, title.trim()));
@@ -399,13 +444,10 @@ async function addChild(parentId) {
   if (!entry) return;
   const hadContent = !!entry.node.hasContent || pendingContent.has(parentId);
   if (hadContent) {
-    const ok = confirm(
-      "У темы «" + entry.node.title + "» уже есть текст. Если добавить в неё подпункт, " +
-      "тема станет разделом, а её текст будет удалён. Продолжить?"
-    );
+    const ok = confirm(t("childConfirm", { title: entry.node.title }));
     if (!ok) return;
   }
-  const title = prompt("Название новой темы/подраздела:");
+  const title = prompt(t("newChildPrompt"));
   if (!title || !title.trim()) return;
 
   expanded.add(parentId);
@@ -430,7 +472,7 @@ async function addChild(parentId) {
 async function renameNode(id) {
   const entry = findIn(tree, id);
   if (!entry) return;
-  const title = prompt("Новое название:", entry.node.title);
+  const title = prompt(t("renamePrompt"), entry.node.title);
   if (!title || !title.trim()) return;
   await mutateTree((sections) => {
     const e = findIn(sections, id);
@@ -445,8 +487,8 @@ async function deleteNode(id) {
   if (!entry) return;
   const count = isLeaf(entry.node) ? 1 : countDescendantLeaves(entry.node);
   const msg = isLeaf(entry.node)
-    ? 'Удалить тему «' + entry.node.title + '»?'
-    : 'Удалить раздел «' + entry.node.title + '» со всеми подпунктами (' + count + ')?';
+    ? t("deleteTopic", { title: entry.node.title })
+    : t("deleteSection", { title: entry.node.title, n: count });
   if (!confirm(msg)) return;
 
   const removedIds = collectIds(entry.node);
@@ -501,7 +543,7 @@ function renderTree() {
   toolbar.className = "tree-toolbar";
   const addRootBtn = document.createElement("button");
   addRootBtn.className = "btn-add-root";
-  addRootBtn.textContent = "+ Добавить раздел верхнего уровня";
+  addRootBtn.textContent = t("addRoot");
   addRootBtn.addEventListener("click", addRootSection);
   toolbar.appendChild(addRootBtn);
   treeEditorEl.appendChild(toolbar);
@@ -513,7 +555,7 @@ function renderTree() {
   if (tree.length === 0) {
     const empty = document.createElement("div");
     empty.style.cssText = "padding:14px;color:var(--color-text-muted);font-size:13px;";
-    empty.textContent = "Разделов пока нет — добавьте первый кнопкой выше.";
+    empty.textContent = t("noSections");
     treeEditorEl.appendChild(empty);
   }
 }
@@ -543,8 +585,8 @@ function renderTreeNode(node, depth, siblings, idx) {
   titleBtn.className = "tree-title";
   titleBtn.textContent = node.title;
   titleBtn.title = hasChildren
-    ? "Раздел — выберите, чтобы раскрыть/посмотреть подпункты"
-    : "Тема — нажмите, чтобы редактировать текст";
+    ? t("branchHint")
+    : t("leafHint");
   titleBtn.addEventListener("click", () => {
     if (hasChildren) {
       if (expanded.has(node.id)) expanded.delete(node.id);
@@ -557,7 +599,7 @@ function renderTreeNode(node, depth, siblings, idx) {
   if (!hasChildren) {
     const badge = document.createElement("span");
     badge.className = "tree-badge-mini";
-    badge.textContent = node.hasContent ? "есть текст" : "пусто";
+    badge.textContent = node.hasContent ? t("hasText") : t("empty");
     badge.style.background = node.hasContent ? "rgba(31,111,92,0.15)" : "rgba(196,87,42,0.15)";
     row.appendChild(badge);
   }
@@ -565,11 +607,11 @@ function renderTreeNode(node, depth, siblings, idx) {
   const actions = document.createElement("div");
   actions.className = "tree-actions";
 
-  actions.appendChild(iconBtn("↑", "Переместить вверх", () => moveNode(node.id, -1), idx === 0));
-  actions.appendChild(iconBtn("↓", "Переместить вниз", () => moveNode(node.id, 1), idx === siblings.length - 1));
-  actions.appendChild(iconBtn("+", "Добавить подраздел/тему внутрь", () => addChild(node.id)));
-  actions.appendChild(iconBtn("✏️", "Переименовать", () => renameNode(node.id)));
-  actions.appendChild(iconBtn("🗑️", "Удалить", () => deleteNode(node.id)));
+  actions.appendChild(iconBtn("↑", t("moveUp"), () => moveNode(node.id, -1), idx === 0));
+  actions.appendChild(iconBtn("↓", t("moveDown"), () => moveNode(node.id, 1), idx === siblings.length - 1));
+  actions.appendChild(iconBtn("+", t("addInside"), () => addChild(node.id)));
+  actions.appendChild(iconBtn("✏️", t("rename"), () => renameNode(node.id)));
+  actions.appendChild(iconBtn("🗑️", t("remove"), () => deleteNode(node.id)));
   row.appendChild(actions);
 
   wrap.appendChild(row);
@@ -742,11 +784,11 @@ function handleImageUpload() {
     if (!file) return;
 
     if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
-      alert("Можно загружать изображения форматов JPEG, PNG, WebP и GIF.");
+      alert(t("imageTypes"));
       return;
     }
     if (file.size > MAX_IMAGE_MB * 1024 * 1024) {
-      alert("Файл слишком большой — максимум " + MAX_IMAGE_MB + " МБ.");
+      alert(t("imageTooBig", { n: MAX_IMAGE_MB }));
       return;
     }
 
@@ -766,7 +808,7 @@ function handleImageUpload() {
       const url = await getDownloadURL(fileRef);
 
       if (selectedId !== topicId) {
-        alert("Пока шла загрузка, вы перешли на другую тему — картинка не вставлена.");
+        alert(t("imageSkipped"));
         return;
       }
       quill.insertEmbed(range.index, "image", url, "user");
@@ -777,7 +819,7 @@ function handleImageUpload() {
       queueContent(topicId, quill.root.innerHTML, true);
     } catch (err) {
       console.error("Ошибка загрузки изображения:", err);
-      alert("Не удалось загрузить изображение: " + err.message);
+      alert(t("imageFail", { e: err.message }));
     } finally {
       uploadOverlay.hidden = true;
       quill.focus();
@@ -804,8 +846,7 @@ async function renderEditorForSelection() {
 
   if (!entry) {
     editorMode = "none";
-    editorEmpty.querySelector("div:last-child").textContent =
-      "Выберите тему слева, чтобы написать или отредактировать текст. Темой может быть только раздел без вложенных подпунктов.";
+    editorEmpty.querySelector("div:last-child").textContent = t("pickTopic");
     editorEmpty.hidden = false;
     editorPanel.hidden = true;
     return;
@@ -814,9 +855,7 @@ async function renderEditorForSelection() {
   if (!isLeaf(entry.node)) {
     editorMode = "branch";
     editorEmpty.hidden = false;
-    editorEmpty.querySelector("div:last-child").innerHTML =
-      "У раздела «" + escapeHtml(entry.node.title) + "» есть подпункты, поэтому текст на сайте не показывается. " +
-      "Добавляйте материал в сами подпункты, либо удалите их, чтобы превратить раздел в тему с текстом.";
+    editorEmpty.querySelector("div:last-child").textContent = t("branchNote", { title: entry.node.title });
     editorPanel.hidden = true;
     return;
   }
@@ -842,7 +881,7 @@ async function renderEditorForSelection() {
       html = snap.exists() ? snap.data().content || "" : "";
     } catch (err) {
       console.error(err);
-      setSaveStatus("error", "не удалось загрузить текст темы: " + err.message);
+      setSaveStatus("error", t("loadFail", { e: err.message }));
       return; // редактор остаётся заблокированным
     }
   }

@@ -1,0 +1,328 @@
+// Раздел «Тесты» в админке: редактор, импорт из Excel, расписание, результаты.
+import {
+  doc, getDoc, getDocs, collection, query, where, writeBatch, deleteDoc,
+  serverTimestamp, Timestamp,
+} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import { t, locale } from "./i18n.js?v=10";
+import { h } from "./dom.js?v=10";
+import {
+  grade, parseRows, toCsv, toMillis, deadlineOf, newId, MAX_OPTIONS,
+} from "./tests-common.js?v=10";
+
+let db = null;
+let root = null;
+let tests = [];
+let draft = null;   // тест в редакторе
+let dirty = false;
+let token = 0;
+
+export function initAdminTests(database, element) {
+  db = database;
+  root = element;
+  window.addEventListener("beforeunload", (e) => {
+    if (dirty) { e.preventDefault(); e.returnValue = ""; }
+  });
+}
+
+export function resetAdminTests() {
+  draft = null;
+  dirty = false;
+  token++;
+  if (root) root.replaceChildren();
+}
+
+const leaveOk = () => !dirty || confirm(t("discard"));
+const fail = (err) => { console.error(err); alert(t("loadFail", { e: err.message })); };
+const btn = (label, onclick, cls = "t-btn t-btn-ghost") => h("button", { type: "button", class: cls, onclick }, label);
+const fmt = (v) => v ? new Date(toMillis(v)).toLocaleString(locale(), { dateStyle: "short", timeStyle: "short" }) : "—";
+
+async function loadTests() {
+  const snap = await getDocs(collection(db, "tests"));
+  tests = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+    .sort((a, b) => toMillis(b.opensAt) - toMillis(a.opensAt));
+}
+
+export async function showTestList() {
+  const my = ++token;
+  draft = null;
+  dirty = false;
+  root.replaceChildren(h("p", {}, t("loading")));
+  try { await loadTests(); } catch (err) { return fail(err); }
+  if (my !== token) return;
+  const now = Date.now();
+  root.replaceChildren(
+    h("div", { class: "t-row" },
+      btn(t("newTest"), () => openEditor(null), "t-btn"),
+      btn(t("results"), () => showResults(""))),
+    ...tests.map((x) => {
+      const state = !x.published ? "draft" : now < toMillis(x.opensAt) ? "notOpen" : now < toMillis(x.closesAt) ? "openNow" : "closed";
+      return h("div", { class: "card t-card" },
+        h("h3", {}, x.title),
+        h("p", { class: "t-meta" }, [t(state), t("questionsCount", { n: x.questionCount }), fmt(x.opensAt) + " – " + fmt(x.closesAt)].join(" · ")),
+        h("div", { class: "t-row" }, btn("✏️ " + t("questions"), () => openEditor(x.id)), btn(t("results"), () => showResults(x.id))));
+    }),
+    ...(tests.length ? [] : [h("p", {}, t("noTests"))]),
+  );
+}
+
+// ---------- Редактор ----------
+
+async function openEditor(id) {
+  const my = ++token;
+  try {
+    if (!id) {
+      const start = new Date(Date.now() + 5 * 60000);
+      start.setSeconds(0, 0);
+      draft = {
+        id: newId() + newId(), isNew: true, title: "", description: "", durationMin: 20,
+        opensAt: start.getTime(), closesAt: start.getTime() + 7 * 86400000,
+        published: false, shuffle: true, showResult: "after_close", questions: [],
+      };
+    } else {
+      const [m, q, k] = await Promise.all(["tests", "testQuestions", "testKeys"].map((c) => getDoc(doc(db, c, id))));
+      if (my !== token) return;
+      const meta = m.data();
+      const key = k.exists() ? k.data().answers : {};
+      draft = {
+        ...meta, id, isNew: false, opensAt: toMillis(meta.opensAt), closesAt: toMillis(meta.closesAt),
+        questions: (q.exists() ? q.data().questions : []).map((x) => ({ ...x, options: [...x.options], correct: [...(key[x.id] || [])] })),
+      };
+    }
+    dirty = false;
+    renderEditor();
+  } catch (err) { fail(err); }
+}
+
+// <input type="datetime-local"> работает в местном времени браузера.
+function toLocalInput(ms) {
+  const d = new Date(ms);
+  return new Date(ms - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
+
+function renderEditor() {
+  const bind = (label, key, props, read = (el) => el.value) =>
+    h("label", { class: "t-field" }, label,
+      h("input", { ...props, oninput: (e) => { draft[key] = read(e.target); dirty = true; } }));
+  const check = (label, key) => h("label", { class: "t-option" },
+    h("input", { type: "checkbox", checked: draft[key], onchange: (e) => { draft[key] = e.target.checked; dirty = true; } }),
+    h("span", {}, label));
+  const message = h("div", { id: "t-message", role: "status" });
+
+  const file = h("input", { type: "file", accept: ".xlsx", hidden: true, onchange: () => importFile(file.files[0]) });
+
+  root.replaceChildren(
+    h("div", { class: "t-row" }, btn("← " + t("tests"), () => { if (leaveOk()) showTestList(); })),
+    h("div", { class: "card t-card" },
+      bind(t("testTitle"), "title", { type: "text", value: draft.title, maxLength: 150 }),
+      bind(t("testDesc"), "description", { type: "text", value: draft.description, maxLength: 500 }),
+      bind(t("duration"), "durationMin", { type: "number", min: 1, max: 600, value: draft.durationMin }, (el) => Number(el.value)),
+      bind(t("opensAt"), "opensAt", { type: "datetime-local", value: toLocalInput(draft.opensAt) }, (el) => new Date(el.value).getTime()),
+      bind(t("closesAt"), "closesAt", { type: "datetime-local", value: toLocalInput(draft.closesAt) }, (el) => new Date(el.value).getTime()),
+      h("label", { class: "t-field" }, t("showResult"),
+        h("select", { onchange: (e) => { draft.showResult = e.target.value; dirty = true; } },
+          [["never", "showNever"], ["after_close", "showClose"], ["after_submit", "showSubmit"]]
+            .map(([v, k]) => h("option", { value: v, selected: draft.showResult === v }, t(k))))),
+      check(t("shuffle"), "shuffle"),
+      check(t("published"), "published")),
+    h("h3", {}, t("questions") + " (" + draft.questions.length + ")"),
+    h("div", { class: "t-row" },
+      btn(t("importExcel"), () => file.click()),
+      h("a", { class: "t-link", href: "test-template.xlsx", download: "test-template.xlsx" }, t("template")),
+      file),
+    message,
+    ...draft.questions.map(questionEditor),
+    h("div", { class: "t-row" }, btn(t("addQuestion"), () => {
+      draft.questions.push({ id: newId(), text: "", options: ["", "", "", ""], correct: [] });
+      dirty = true;
+      renderEditor();
+    })),
+    h("div", { class: "t-row" },
+      btn(t("saveTest"), saveTest, "t-btn"),
+      draft.isNew ? null : btn(t("deleteTest"), removeTest, "t-btn t-btn-danger")),
+  );
+}
+
+function questionEditor(q, qi) {
+  const change = (fn) => { fn(); dirty = true; renderEditor(); };
+  return h("fieldset", { class: "card t-card" },
+    h("legend", {}, (qi + 1) + "."),
+    h("textarea", { value: q.text, rows: 2, placeholder: t("questionText"), oninput: (e) => { q.text = e.target.value; dirty = true; } }),
+    q.options.map((option, oi) => h("div", { class: "t-option" },
+      h("input", {
+        type: "checkbox", checked: q.correct.includes(oi), title: t("markCorrect"), "aria-label": t("markCorrect"),
+        onchange: (e) => {
+          q.correct = e.target.checked ? [...q.correct, oi].sort() : q.correct.filter((c) => c !== oi);
+          dirty = true;
+        },
+      }),
+      h("input", { type: "text", value: option, placeholder: t("option", { n: oi + 1 }), oninput: (e) => { q.options[oi] = e.target.value; dirty = true; } }),
+      btn("✕", () => change(() => {
+        q.options.splice(oi, 1);
+        q.correct = q.correct.filter((c) => c !== oi).map((c) => (c > oi ? c - 1 : c));
+      })))),
+    h("div", { class: "t-row" },
+      q.options.length < MAX_OPTIONS ? btn(t("addOption"), () => change(() => q.options.push(""))) : null,
+      btn(t("remove"), () => change(() => draft.questions.splice(qi, 1)))));
+}
+
+async function importFile(file) {
+  if (!file) return;
+  const current = draft;
+  try {
+    if (file.size > 5 * 1024 * 1024) throw new Error("> 5 MB");
+    const result = await window.readXlsxFile(file);
+    // В разных версиях библиотеки: массив строк или массив листов [{ sheet, data }].
+    const rows = result[0] && result[0].data ? result[0].data : result;
+    if (current !== draft) return;
+    const { questions, key, errors } = parseRows(rows);
+    if (errors.length || !questions.length) {
+      document.getElementById("t-message").replaceChildren(
+        h("p", { class: "t-error" }, t("importErrors")),
+        h("ul", {}, (errors.length ? errors : [{ row: 2, code: "noText" }]).slice(0, 20)
+          .map((e) => h("li", {}, t("rowError", { row: e.row, msg: t(e.code) })))));
+      return;
+    }
+    draft.questions.push(...questions.map((q) => ({ id: q.id, text: q.text, options: q.options, correct: key[q.id] })));
+    dirty = true;
+    renderEditor();
+    document.getElementById("t-message").textContent = t("imported", { n: questions.length });
+  } catch (err) { fail(err); }
+}
+
+function validate() {
+  if (!draft.title.trim()) return t("needTitle");
+  if (!Number.isInteger(draft.durationMin) || draft.durationMin < 1 || draft.durationMin > 600) return t("needDuration");
+  if (!(draft.closesAt > draft.opensAt)) return t("needDates");
+  if (draft.published && !draft.questions.length) return t("needQuestions");
+  const bad = draft.questions.findIndex((q) =>
+    !q.text.trim() || q.options.length < 2 || q.options.some((o) => !o.trim()) || !q.correct.length);
+  return bad >= 0 ? t("badQuestion", { n: bad + 1 }) : "";
+}
+
+async function saveTest() {
+  const problem = validate();
+  if (problem) return alert(problem);
+  const current = draft;
+  try {
+    if (!current.isNew) {
+      const used = await getDocs(query(collection(db, "attempts"), where("testId", "==", current.id)));
+      if (!used.empty && !confirm(t("hasAttempts"))) return;
+    }
+    const batch = writeBatch(db);
+    batch.set(doc(db, "tests", current.id), {
+      title: current.title.trim(), description: current.description.trim(), durationMin: current.durationMin,
+      opensAt: Timestamp.fromMillis(current.opensAt), closesAt: Timestamp.fromMillis(current.closesAt),
+      published: current.published, shuffle: current.shuffle, showResult: current.showResult,
+      questionCount: current.questions.length, updatedAt: serverTimestamp(),
+    });
+    // Правильные ответы лежат отдельно от вопросов: студенту их не отдают.
+    batch.set(doc(db, "testQuestions", current.id), {
+      questions: current.questions.map((q) => ({ id: q.id, text: q.text.trim(), options: q.options.map((o) => o.trim()), multi: q.correct.length > 1 })),
+    });
+    batch.set(doc(db, "testKeys", current.id), {
+      answers: Object.fromEntries(current.questions.map((q) => [q.id, q.correct])),
+    });
+    await batch.commit();
+    current.isNew = false;
+    dirty = false;
+    renderEditor();
+    document.getElementById("t-message").textContent = t("testSaved");
+    alert(t("testSaved"));
+  } catch (err) { fail(err); }
+}
+
+async function removeTest() {
+  if (!confirm(t("deleteTestConfirm"))) return;
+  const id = draft.id;
+  try {
+    const used = await getDocs(query(collection(db, "attempts"), where("testId", "==", id)));
+    for (let i = 0; i < used.docs.length; i += 400) {
+      const batch = writeBatch(db);
+      used.docs.slice(i, i + 400).forEach((d) => batch.delete(d.ref));
+      await batch.commit();
+    }
+    const batch = writeBatch(db);
+    ["tests", "testQuestions", "testKeys"].forEach((c) => batch.delete(doc(db, c, id)));
+    await batch.commit();
+    dirty = false;
+    showTestList();
+  } catch (err) { fail(err); }
+}
+
+// ---------- Результаты ----------
+
+async function showResults(testId) {
+  const my = ++token;
+  draft = null;
+  dirty = false;
+  root.replaceChildren(h("p", {}, t("loading")));
+  let rows;
+  try {
+    await loadTests();
+    const source = testId ? query(collection(db, "attempts"), where("testId", "==", testId)) : collection(db, "attempts");
+    const attempts = (await getDocs(source)).docs.map((d) => ({ docId: d.id, ...d.data() }));
+    const byId = new Map(tests.map((x) => [x.id, x]));
+    const content = new Map();
+    await Promise.all([...new Set(attempts.map((a) => a.testId))].filter((id) => byId.has(id)).map(async (id) => {
+      const [q, k] = await Promise.all([getDoc(doc(db, "testQuestions", id)), getDoc(doc(db, "testKeys", id))]);
+      content.set(id, { questions: q.data().questions, key: k.data().answers });
+    }));
+    rows = attempts.filter((a) => content.has(a.testId)).map((a) => {
+      const test = byId.get(a.testId);
+      const c = content.get(a.testId);
+      // Балл считается здесь, из ответов и ключа: присланному студентом числу доверять нельзя.
+      const r = grade(c.questions, c.key, a.answers);
+      const state = a.status === "submitted" ? "stSubmitted" : Date.now() > deadlineOf(test, a) ? "stExpired" : "stInProgress";
+      return { ...a, testTitle: test.title, state, ...r };
+    }).sort((a, b) => toMillis(b.startedAt) - toMillis(a.startedAt));
+  } catch (err) { return fail(err); }
+  if (my !== token) return;
+
+  const filter = { group: "", state: "", text: "" };
+  const visible = () => rows.filter((r) =>
+    (!filter.group || r.group === filter.group)
+    && (!filter.state || r.state === filter.state)
+    && (!filter.text || (r.name + " " + r.email).toLowerCase().includes(filter.text)));
+  const table = h("div", { class: "t-table-wrap" });
+  const columns = ["fullName", "group", "email", "test", "result", "percent", "status", "started", "finished"];
+  const values = (r) => [r.name, r.group, r.email, r.testTitle, r.correct + "/" + r.total, r.percent,
+    t(r.state), fmt(r.startedAt), fmt(r.submittedAt)];
+
+  const draw = () => {
+    const list = visible();
+    const average = list.length ? Math.round(list.reduce((s, r) => s + r.percent, 0) / list.length) : 0;
+    table.replaceChildren(
+      h("p", { class: "t-meta" }, list.length ? t("shown", { n: list.length, p: average }) : t("noResults")),
+      h("table", { class: "t-table" },
+        h("thead", {}, h("tr", {}, columns.map((c) => h("th", {}, t(c))), h("th", {}))),
+        h("tbody", {}, list.map((r) => h("tr", {},
+          values(r).map((v) => h("td", {}, String(v))),
+          h("td", {}, btn(t("allowRetake"), async () => {
+            if (!confirm(t("retakeConfirm", { name: r.name }))) return;
+            try { await deleteDoc(doc(db, "attempts", r.docId)); showResults(testId); }
+            catch (err) { fail(err); }
+          })))))));
+  };
+  const select = (first, options, onchange) => h("select", { onchange },
+    h("option", { value: "" }, first), options.map(([v, label]) => h("option", { value: v }, label)));
+
+  const testSelect = select(t("allTests"), tests.map((x) => [x.id, x.title]), (e) => showResults(e.target.value));
+  testSelect.value = testId;
+
+  root.replaceChildren(
+    h("div", { class: "t-row" }, btn("← " + t("tests"), showTestList), btn(t("refresh"), () => showResults(testId))),
+    h("div", { class: "t-row" },
+      testSelect,
+      select(t("allGroups"), [...new Set(rows.map((r) => r.group))].sort().map((g) => [g, g]), (e) => { filter.group = e.target.value; draw(); }),
+      select(t("allStatuses"), ["stSubmitted", "stInProgress", "stExpired"].map((s) => [s, t(s)]), (e) => { filter.state = e.target.value; draw(); }),
+      h("input", { type: "search", placeholder: t("searchStudent"), oninput: (e) => { filter.text = e.target.value.trim().toLowerCase(); draw(); } }),
+      btn(t("exportCsv"), () => {
+        const csv = toCsv([columns.map((c) => t(c)), ...visible().map(values)]);
+        const a = h("a", { href: URL.createObjectURL(new Blob([csv], { type: "text/csv" })), download: "results.csv" });
+        a.click();
+        URL.revokeObjectURL(a.href);
+      })),
+    table,
+  );
+  draw();
+}

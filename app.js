@@ -5,12 +5,18 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/fireba
 import { getFirestore, doc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
 import { sanitizeRichText } from "./sanitize.js?v=4";
-import { topicDocId } from "./tree-utils.js?v=4";
+import { t, lang, setLang, applyI18n } from "./i18n.js?v=10";
+import { topicDocId } from "./tree-utils.js?v=10";
 
 const app = initializeApp(firebaseConfig);
 const db = getFirestore(app);
 
-const SITE_TITLE_FALLBACK = "Гистология, цитология и эмбриология";
+applyI18n();
+document.title = t("siteName");
+document.getElementById("lang-btn").addEventListener("click", () => {
+  setLang(lang === "ru" ? "en" : "ru");
+  location.reload();
+});
 
 (function () {
   "use strict";
@@ -85,7 +91,7 @@ const SITE_TITLE_FALLBACK = "Гистология, цитология и эмб�
     if (sidebarEl.children.length === 0) {
       const empty = document.createElement("div");
       empty.style.cssText = "padding:16px;color:var(--color-text-muted);font-size:13px;";
-      empty.textContent = loaded ? "Ничего не найдено." : "Загрузка…";
+      empty.textContent = loaded ? t("nothingFound") : t("loading");
       sidebarEl.appendChild(empty);
     }
   }
@@ -181,7 +187,7 @@ const SITE_TITLE_FALLBACK = "Гистология, цитология и эмб�
 
   // --- Content rendering ---
   function renderBreadcrumb(path) {
-    const crumbs = ['<a href="#home" data-link>Главная</a>'];
+    const crumbs = ['<a href="#home" data-link>' + t("home") + "</a>"];
     path.forEach((n) => {
       crumbs.push('<a href="#' + escapeAttr(n.id) + '" data-link>' + escapeHtml(n.title) + "</a>");
     });
@@ -207,13 +213,13 @@ const SITE_TITLE_FALLBACK = "Гистология, цитология и эмб�
 
   function renderHome() {
     if (!loaded) {
-      contentEl.innerHTML = '<div class="placeholder-card"><div class="icon">&#8987;</div><div>Загружаем сайт из базы данных…</div></div>';
+      contentEl.innerHTML = '<div class="placeholder-card"><div class="icon">&#8987;</div><div>' + t("loadingSite") + '</div></div>';
       return;
     }
 
     if (SITE.length === 0) {
       contentEl.innerHTML = '<div class="placeholder-card"><div class="icon">&#128214;</div>' +
-        "<div><b>Материалы ещё не добавлены.</b><br>Структура сайта наполняется через админ-панель.</div></div>";
+        "<div><b>" + t("noMaterials") + "</b></div></div>";
       return;
     }
 
@@ -221,12 +227,12 @@ const SITE_TITLE_FALLBACK = "Гистология, цитология и эмб�
     const doneLeaves = SITE.reduce((sum, s) => sum + countLeaves(s), 0);
 
     let html = '<div class="hero">' +
-      "<h2>" + escapeHtml(SITE_TITLE_FALLBACK) + "</h2>" +
-      "<p>Учебный материал по цитологии, общей гистологии и эмбриологии для студентов медицинских специальностей. Выберите раздел в меню слева или воспользуйтесь поиском.</p>" +
+      "<h2>" + escapeHtml(t("siteName")) + "</h2>" +
+      "<p>" + t("siteIntro") + "</p>" +
       '<div class="stats-row">' +
-      '<div class="stat"><b>' + SITE.length + "</b>Разделов</div>" +
-      '<div class="stat"><b>' + totalLeaves + "</b>Тем всего</div>" +
-      '<div class="stat"><b>' + doneLeaves + "</b>Тем заполнено</div>" +
+      '<div class="stat"><b>' + SITE.length + "</b>" + t("sections") + "</div>" +
+      '<div class="stat"><b>' + totalLeaves + "</b>" + t("topicsTotal") + "</div>" +
+      '<div class="stat"><b>' + doneLeaves + "</b>" + t("topicsDone") + "</div>" +
       "</div></div>";
 
     SITE.forEach((section) => {
@@ -244,10 +250,10 @@ const SITE_TITLE_FALLBACK = "Гистология, цитология и эмб�
     const total = countTotal(node);
     const done = countLeaves(node);
     const badge = done >= total
-      ? '<span class="badge">материал готов</span>'
+      ? '<span class="badge">' + t("ready") + "</span>"
       : done > 0
-        ? '<span class="badge todo">частично: ' + done + "/" + total + "</span>"
-        : '<span class="badge todo">в разработке</span>';
+        ? '<span class="badge todo">' + t("partial", { done, total }) + "</span>"
+        : '<span class="badge todo">' + t("inProgressBadge") + "</span>";
     return '<a class="topic-tile" href="#' + escapeAttr(node.id) + '" data-link>' +
       '<div class="tile-title">' + escapeHtml(node.title) + "</div>" +
       '<div class="tile-meta">' + badge + "</div>" +
@@ -264,15 +270,14 @@ const SITE_TITLE_FALLBACK = "Гистология, цитология и эмб�
 
   const PLACEHOLDER_SOON = '<div class="placeholder-card">' +
     '<div class="icon">&#128214;</div>' +
-    "<div><b>Материал по этой теме пока готовится.</b><br>" +
-    "Загляните позже — раздел уже есть в структуре сайта и будет дополнен текстом.</div>" +
+    "<div><b>" + t("soon") + "</b></div>" +
     "</div>";
 
   function richContentHtml(html) {
     const clean = sanitizeContent(html);
     if (clean === null) {
       return '<div class="placeholder-card"><div class="icon">&#9888;</div>' +
-        "<div><b>Не удалось загрузить модуль безопасности.</b><br>Обновите страницу.</div></div>";
+        "<div><b>" + t("sanitizerFail") + "</b></div></div>";
     }
     return '<div class="card rich-content">' + clean + "</div>";
   }
@@ -308,7 +313,7 @@ const SITE_TITLE_FALLBACK = "Гистология, цитология и эмб�
     html += '<div id="topic-body">' +
       (topicCache.has(id)
         ? ""
-        : '<div class="placeholder-card"><div class="icon">&#8987;</div><div>Загружаем текст…</div></div>') +
+        : '<div class="placeholder-card"><div class="icon">&#8987;</div><div>' + t("loadingText") + '</div></div>') +
       "</div></div>";
     contentEl.innerHTML = html;
     if (topicCache.has(id)) fillTopicBody(topicCache.get(id));
@@ -327,7 +332,7 @@ const SITE_TITLE_FALLBACK = "Гистология, цитология и эмб�
           const body = document.getElementById("topic-body");
           if (topicSubId === id && body) {
             body.innerHTML = '<div class="placeholder-card"><div class="icon">&#9888;</div>' +
-              "<div><b>Не удалось загрузить текст темы.</b><br>" + escapeHtml(err.message) + "</div></div>";
+              "<div><b>" + t("topicLoadFail") + "</b><br>" + escapeHtml(err.message) + "</div></div>";
           }
         }
       );
@@ -336,7 +341,7 @@ const SITE_TITLE_FALLBACK = "Гистология, цитология и эмб�
 
   function render404() {
     contentEl.innerHTML = '<div class="placeholder-card"><div class="icon">&#10060;</div>' +
-      "<div><b>Страница не найдена.</b><br>Перейдите на <a href=\"#home\" data-link>главную</a>.</div></div>";
+      "<div><b>" + t("notFound") + "</b><br><a href=\"#home\" data-link>" + t("home") + "</a></div></div>";
   }
 
   function navigateTo(id) {
@@ -427,8 +432,8 @@ const SITE_TITLE_FALLBACK = "Гистология, цитология и эмб�
     },
     (err) => {
       contentEl.innerHTML = '<div class="placeholder-card"><div class="icon">&#9888;</div>' +
-        "<div><b>Не удалось подключиться к базе данных.</b><br>" + escapeHtml(err.message) +
-        "<br><br>Проверьте, что в <code>firebase-config.js</code> указаны настоящие ключи проекта Firebase.</div></div>";
+        "<div><b>" + t("dbFail") + "</b><br>" + escapeHtml(err.message) +
+        "</div></div>";
     }
   );
 })();
