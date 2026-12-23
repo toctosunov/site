@@ -1,0 +1,48 @@
+/* Тесты: страница студента и раздел в админке. */
+.t-page { max-width: 760px; margin: 0 auto; padding: 24px 16px 60px; }
+.t-card { margin: 0 0 14px; min-width: 0; }
+.t-card h2, .t-card h3 { margin-top: 0; }
+.t-field { display: block; margin: 10px 0; font-size: 13px; color: var(--color-text-muted); }
+.t-field input, .t-field select, .t-card textarea, .t-row select, .t-row input[type="search"], .t-option input[type="text"] {
+  display: block; width: 100%; margin-top: 4px; padding: 8px 10px; font: inherit; font-size: 14px;
+  border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-bg); color: var(--color-text);
+}
+.t-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0; }
+.t-row select, .t-row input[type="search"] { width: auto; max-width: 100%; margin: 0; }
+.t-btn { padding: 9px 16px; border: 1px solid var(--color-primary); border-radius: 8px; background: var(--color-primary); color: #fff; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.t-btn:disabled { opacity: 0.5; }
+.t-btn-ghost { background: transparent; color: var(--color-primary); }
+.t-btn-danger { background: transparent; border-color: var(--color-accent); color: var(--color-accent); }
+.t-link { background: none; border: none; padding: 6px 0; margin-right: 14px; font: inherit; font-size: 13px; color: var(--color-primary); cursor: pointer; }
+.t-error { color: var(--color-accent); }
+.t-meta { font-size: 13px; color: var(--color-text-muted); }
+.t-status { font-weight: 600; }
+.t-user { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 14px; }
+.t-question { white-space: pre-wrap; overflow-wrap: anywhere; font-weight: 600; }
+.t-option { display: flex; gap: 10px; align-items: center; margin: 6px 0; overflow-wrap: anywhere; }
+.t-option input[type="text"] { margin: 0; flex: 1; min-width: 0; }
+.t-timer { position: sticky; top: var(--header-height); z-index: 5; display: flex; justify-content: space-between; gap: 10px; padding: 10px 14px; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 10px; }
+.t-table-wrap { overflow-x: auto; }
+.t-table { border-collapse: collapse; font-size: 13px; width: 100%; }
+.t-table th, .t-table td { border: 1px solid var(--color-border); padding: 6px 8px; text-align: left; }
+.tabs { display: flex; gap: 4px; }
+.tab { padding: 5px 10px; border: none; border-radius: 8px; background: none; color: var(--color-text); font: inherit; font-size: 14px; text-decoration: none; cursor: pointer; }
+.tab.active { background: var(--color-primary-soft); color: var(--color-primary); font-weight: 600; }
+.header-tools { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.header-tools .search-box { margin-left: 0; }
+#tests-panel { flex: 1; min-width: 0; padding: 20px 16px 60px; }
+#tests-panel[hidden], .layout[hidden] { display: none; }
+#tests-panel { max-width: 1200px; }
+@media (max-width: 880px) {
+  :root { --header-height: 104px; }
+  .site-header.with-tabs { height: var(--header-height); flex-wrap: wrap; align-content: center; row-gap: 6px; padding: 8px 12px; }
+  .with-tabs .logo, .with-tabs .subtitle { display: none; }
+  .with-tabs .site-title { flex: 1; min-width: 0; }
+  .with-tabs .header-tools { width: 100%; margin: 0; }
+  .with-tabs .search-box { margin-left: auto; min-width: 0; }
+  .with-tabs .search-box input { width: 100%; max-width: 140px; }
+  #admin-app .site-header { height: auto; min-height: var(--header-height); flex-wrap: wrap; padding: 8px 12px; }
+  #admin-app .admin-header-right { flex-wrap: wrap; }
+  #admin-app .sidebar { top: 0; z-index: 30; }
+  #admin-app .backdrop.show { z-index: 25; }
+}

@@ -1,36 +1,44 @@
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Гистология, цитология и эмбриология — учебный сайт</title>
-  <meta name="description" content="Учебный материал по цитологии, общей гистологии и эмбриологии для студентов медицинских специальностей." />
-  <link rel="stylesheet" href="styles.css?v=6" />
+  <title>Histology, Cytology and Embryology</title>
+  <meta name="description" content="Study materials on cytology, general histology and embryology for medical students." />
+  <link rel="stylesheet" href="styles.css?v=10" />
+  <link rel="stylesheet" href="tests.css?v=10" />
 </head>
 <body>
-  <header class="site-header">
-    <button id="menu-toggle" class="menu-toggle" aria-label="Открыть меню">&#9776;</button>
+  <header class="site-header with-tabs">
+    <button id="menu-toggle" class="menu-toggle" data-i18n-aria="openMenu">&#9776;</button>
     <div class="logo">Г</div>
-    <div>
-      <h1><a href="#home" data-link style="color:inherit;text-decoration:none;">Гистология &middot; Цитология &middot; Эмбриология</a></h1>
-      <div class="subtitle">Учебный сайт для студентов</div>
+    <div class="site-title">
+      <h1><a href="#home" data-link style="color:inherit;text-decoration:none;" data-i18n="siteShort"></a></h1>
+      <div class="subtitle" data-i18n="siteSubtitle"></div>
     </div>
-    <div class="search-box">
-      <input id="search-input" type="search" placeholder="Поиск по темам&hellip;" />
+    <div class="header-tools">
+      <nav class="tabs">
+        <a class="tab active" href="index.html" data-i18n="materials"></a>
+        <a class="tab" href="tests.html" data-i18n="tests"></a>
+      </nav>
+      <button id="lang-btn" type="button" class="tab" data-i18n="otherLang"></button>
+      <div class="search-box">
+        <input id="search-input" type="search" data-i18n-ph="searchTopics" />
+      </div>
     </div>
   </header>
 
   <div class="layout">
     <div id="backdrop" class="backdrop"></div>
-    <nav id="sidebar" class="sidebar" aria-label="Оглавление"></nav>
+    <nav id="sidebar" class="sidebar" data-i18n-aria="contents"></nav>
     <main id="content" class="content"></main>
   </div>
 
   <footer class="site-footer">
-    Учебный сайт. Материалы дополняются. &middot; <span id="year"></span> &middot; <a href="admin.html">Вход для авторов</a>
+    <span data-i18n="footer"></span> &middot; <span id="year"></span> &middot; <a href="admin.html" data-i18n="authorLogin"></a>
   </footer>
 
   <script src="vendor/purify.min.js?v=4"></script>
-  <script type="module" src="app.js?v=5"></script>
+  <script type="module" src="app.js?v=10"></script>
 </body>
 </html>
