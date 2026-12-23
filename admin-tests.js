@@ -3,11 +3,13 @@ import {
   doc, getDoc, getDocs, collection, query, where, writeBatch, deleteDoc, updateDoc,
   serverTimestamp, Timestamp,
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
-import { t, locale } from "./i18n.js?v=12";
-import { h } from "./dom.js?v=12";
+import { t, locale } from "./i18n.js?v=13";
+import { h } from "./dom.js?v=13";
 import {
-  grade, parseRows, toCsv, toMillis, deadlineOf, newId, MAX_OPTIONS,
-} from "./tests-common.js?v=12";
+  grade, parseRows, fromGenerated, toCsv, toMillis, deadlineOf, newId, MAX_OPTIONS,
+} from "./tests-common.js?v=13";
+import { findIn, isLeaf, topicDocId } from "./tree-utils.js?v=13";
+import { generateQuestions, MAX_SOURCE_CHARS } from "./ai-gen.js?v=13";
 
 let db = null;
 let root = null;
@@ -15,6 +17,8 @@ let tests = [];
 let draft = null;   // тест в редакторе
 let dirty = false;
 let token = 0;
+let sections = [];
+let wanted = 30;
 
 export function initAdminTests(database, element) {
   db = database;
@@ -133,6 +137,9 @@ async function openEditor(id) {
       };
     }
     dirty = false;
+    const tree = await getDoc(doc(db, "site", "tree"));
+    if (my !== token) return;
+    sections = tree.exists() ? tree.data().sections || [] : [];
     renderEditor();
   } catch (err) { fail(err); }
 }
@@ -165,6 +172,7 @@ function renderEditor() {
           [["never", "showNever"], ["after_close", "showClose"], ["after_submit", "showSubmit"]]
             .map(([v, k]) => h("option", { value: v, selected: draft.showResult === v }, t(k))))),
       check(t("shuffle"), "shuffle")),
+    generatorCard(),
     h("h3", {}, t("questions") + " (" + draft.questions.length + ")"),
     h("div", { class: "t-row" },
       btn(t("importExcel"), () => file.click()),
@@ -181,6 +189,75 @@ function renderEditor() {
       btn(t("saveTest"), saveTest, "t-btn"),
       draft.isNew ? null : btn(t("deleteTest"), removeTest, "t-btn t-btn-danger")),
   );
+}
+
+// ---------- Генерация по разделам ----------
+
+function generatorCard() {
+  const current = draft;
+  const flat = [];
+  const walk = (nodes, depth) => nodes.forEach((n) => {
+    flat.push([n, depth]);
+    if (!isLeaf(n)) walk(n.children, depth + 1);
+  });
+  walk(sections, 0);
+  const status = h("p", { class: "t-meta", role: "status" });
+  const select = h("select", { onchange: () => { current.topicId = select.value; dirty = true; } },
+    h("option", { value: "" }, t("pickSection")),
+    flat.map(([n, depth]) => h("option", { value: n.id }, "\u00a0\u00a0".repeat(depth) + n.title)));
+  select.value = current.topicId && findIn(sections, current.topicId) ? current.topicId : "";
+  const count = h("input", { type: "number", min: 1, max: 50, value: wanted, oninput: () => { wanted = Number(count.value); } });
+  const button = btn(t("generate"), async () => {
+    if (!select.value) { status.textContent = t("pickSection"); return; }
+    if (!Number.isInteger(wanted) || wanted < 1 || wanted > 50) { status.textContent = t("badCount"); return; }
+    button.disabled = true;
+    status.textContent = t("generating");
+    try {
+      const node = findIn(sections, select.value).node;
+      const source = await sectionText(node);
+      if (source.length < 200) { status.textContent = t("noSourceText"); return; }
+      if (source.length > MAX_SOURCE_CHARS) { status.textContent = t("sourceTooBig"); return; }
+      const added = fromGenerated(await generateQuestions(source, wanted)).slice(0, wanted);
+      if (current !== draft) return;
+      if (!added.length) throw new Error("empty response");
+      draft.questions.push(...added);
+      if (!draft.title.trim()) draft.title = node.title;
+      dirty = true;
+      renderEditor();
+      document.getElementById("t-message").textContent = t("generated", { n: added.length });
+    } catch (err) {
+      console.error(err);
+      status.textContent = t("generateFail", { e: err.message });
+    } finally {
+      button.disabled = false;
+    }
+  }, "t-btn");
+
+  return h("div", { class: "card t-card" },
+    h("h3", {}, t("generateTitle")),
+    h("label", { class: "t-field" }, t("section"), select),
+    h("label", { class: "t-field" }, t("howMany"), count),
+    h("div", { class: "t-row" }, button),
+    status);
+}
+
+// Тексты самого раздела и всех вложенных тем, без разметки.
+async function sectionText(node) {
+  const leaves = [];
+  const walk = (n) => (isLeaf(n) ? leaves.push(n) : n.children.forEach(walk));
+  walk(node);
+  const parts = await Promise.all(leaves.map(async (n) => {
+    let html = n.content || "";
+    if (!html && n.hasContent) {
+      const snap = await getDoc(doc(db, "site", topicDocId(n.id)));
+      html = snap.exists() ? snap.data().content || "" : "";
+    }
+    // DOMParser не выполняет скрипты и не грузит картинки.
+    const spaced = html.replace(/<\/(p|li|h[1-6]|div|blockquote)>|<br\s*\/?>/gi, "$&\n");
+    const text = new DOMParser().parseFromString(spaced, "text/html").body.textContent.trim();
+    return text ? "## " + n.title + "\n" + text : "";
+  }));
+  return parts.filter(Boolean).join("\n\n");
 }
 
 function questionEditor(q, qi) {
@@ -256,7 +333,7 @@ async function saveTest() {
       opensAt: saved ? saved.opensAt : Timestamp.fromMillis(0),
       closesAt: saved ? saved.closesAt : Timestamp.fromMillis(0),
       published: saved ? saved.published : false, shuffle: current.shuffle, showResult: current.showResult,
-      questionCount: current.questions.length, updatedAt: serverTimestamp(),
+      questionCount: current.questions.length, topicId: current.topicId || "", updatedAt: serverTimestamp(),
     });
     // Правильные ответы лежат отдельно от вопросов: студенту их не отдают.
     batch.set(doc(db, "testQuestions", current.id), {

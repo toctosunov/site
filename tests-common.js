@@ -88,6 +88,22 @@ export function parseRows(rows) {
   return { questions, key, errors };
 }
 
+// Ответ модели -> вопросы редактора. Негодные пропускаются, варианты перемешиваются
+// (модели часто ставят правильный ответ на одно и то же место).
+export function fromGenerated(list) {
+  if (!Array.isArray(list)) return [];
+  return list.flatMap((q) => {
+    const text = String((q && q.text) || "").trim();
+    const options = q && Array.isArray(q.options) ? q.options.map((o) => String(o).trim()) : [];
+    if (!text || options.length < 2 || options.length > MAX_OPTIONS || options.some((o) => !o)
+      || new Set(options).size !== options.length
+      || !Number.isInteger(q.correct) || q.correct < 0 || q.correct >= options.length) return [];
+    const id = newId();
+    const order = seededShuffle(options.map((_, i) => i), id);
+    return [{ id, text, options: order.map((i) => options[i]), correct: [order.indexOf(q.correct)] }];
+  });
+}
+
 // CSV для Excel. Значения, похожие на формулы, экранируются апострофом:
 // имя и группу вводят сами студенты.
 export function toCsv(rows) {

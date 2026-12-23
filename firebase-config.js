@@ -19,3 +19,7 @@ export const firebaseConfig = {
   messagingSenderId: "128127097650",
   appId: "1:128127097650:web:60737f69ed4d65e1ca952b",
 };
+
+// Ключ сайта reCAPTCHA Enterprise для App Check (нужен генерации вопросов).
+// Это публичный ключ, не секрет. Пока пусто — App Check не подключается.
+export const recaptchaSiteKey = "";

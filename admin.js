@@ -33,8 +33,8 @@ import {
 import { firebaseConfig } from "./firebase-config.js";
 import { SEED_TREE } from "./seed-data.js";
 import { sanitizeRichText } from "./sanitize.js?v=4";
-import { t, lang, locale, setLang, applyI18n } from "./i18n.js?v=12";
-import { initAdminTests, resetAdminTests, showTestList } from "./admin-tests.js?v=12";
+import { t, lang, locale, setLang, applyI18n } from "./i18n.js?v=13";
+import { initAdminTests, resetAdminTests, showTestList } from "./admin-tests.js?v=13";
 import { insertParagraph, moveBlock, normalizeForEditor } from "./editor-tools.js?v=6";
 import {
   findIn,
@@ -44,7 +44,7 @@ import {
   hasLegacyContent,
   splitTree,
   topicDocId,
-} from "./tree-utils.js?v=12";
+} from "./tree-utils.js?v=13";
 
 applyI18n();
 
